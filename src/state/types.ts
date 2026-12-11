@@ -1,0 +1,121 @@
+import type { McpServer } from "../claude/session.js";
+import type { ImageAttachment, ImageThumb } from "../lib/image.js";
+
+export interface QueuedMessage {
+  text: string;
+  images?: ImageAttachment[];
+}
+
+export type ToolStatus = "running" | "ok" | "error" | "denied";
+
+export interface DiffInfo {
+  file: string;
+  startLine: number;
+  before?: string;
+  removed: string[];
+  added: string[];
+  after?: string;
+  hidden: number;
+}
+
+export type Block =
+  | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[] }
+  | { kind: "text"; id: string; text: string; at?: number; edited?: number[] }
+  | {
+      kind: "tool";
+      id: string;
+      name: string;
+      input: Record<string, unknown>;
+      status: ToolStatus;
+      result?: string;
+      startedAt: number;
+      durationMs?: number;
+      expanded: boolean;
+      diff?: DiffInfo;
+      /** File contents around an edit, so the turn can be undone. */
+      snapshot?: Snapshot;
+      undone?: boolean;
+    }
+  | { kind: "shell"; id: string; command: string; output: string; exitCode: number }
+  | { kind: "notice"; id: string; text: string; tone: "info" | "error" };
+
+export type ToolBlock = Extract<Block, { kind: "tool" }>;
+
+export interface Snapshot {
+  path: string;
+  /** null: the file did not exist before. */
+  before: string | null;
+  /** Set once the tool succeeded; undefined while it has not run. */
+  after?: string | null;
+}
+
+export interface Permission {
+  requestId: string;
+  toolName: string;
+  toolUseId: string;
+  input: Record<string, unknown>;
+  description?: string;
+}
+
+export interface Task {
+  id?: string;
+  content: string;
+  status: "pending" | "in_progress" | "completed";
+}
+
+export interface Conversation {
+  id: string;
+  file: string;
+  title: string;
+  mtime: number;
+  messages: number;
+}
+
+export type Mode = "agent" | "chat";
+
+export interface Tab {
+  id: string;
+  cwd: string;
+  name: string;
+  sessionId?: string;
+  blocks: Block[];
+  busy: boolean;
+  thinking: boolean;
+  permission?: Permission;
+  queue: QueuedMessage[];
+  pendingContext: string[];
+  model?: string;
+  modelOverride?: string;
+  mcp: McpServer[];
+  slashCommands: string[];
+  contextFiles: string[];
+  tasks: Task[];
+  tokensIn: number;
+  tokensOut: number;
+  contextUsed: number;
+  contextWindow: number;
+  branch?: string;
+  mode: Mode;
+  alwaysAllow: string[];
+  conversations: Conversation[];
+  /** Finished or needs attention while you were looking elsewhere. */
+  unread?: boolean;
+}
+
+export interface AppState {
+  tabs: Tab[];
+  active: number;
+  theme: string;
+  sidebar: boolean;
+  /** Model for tabs without their own /modelo choice. */
+  defaultModel?: string;
+  effort: string;
+  /** Show every tool call and in-between message instead of one folded line. */
+  details: boolean;
+  /** Slash commands Claude Code reported last time, so completion works before the first message. */
+  commands: string[];
+  limits?: import("../claude/session.js").PlanLimits;
+  sidebarMini?: boolean;
+  /** Mask secrets and personal data before anything is sent (default on). */
+  redact: boolean;
+}

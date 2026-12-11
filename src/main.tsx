@@ -1,0 +1,78 @@
+#!/usr/bin/env bun
+import { execFileSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { EventEmitter } from "node:events";
+import { render } from "ink";
+import { mouseFilteredStdin, term } from "./lib/terminal.js";
+import { expandHome, loadConfig } from "./lib/system.js";
+import { newTab } from "./state/reducer.js";
+import type { AppState } from "./state/types.js";
+import { App } from "./ui/App.js";
+
+const arg = process.argv[2];
+if (arg === "-h" || arg === "--help") {
+  console.log("uso: claude-tui [diretório]\n\nChat de terminal para o Claude Code. F1 dentro do app mostra os atalhos.");
+  process.exit(0);
+}
+
+try {
+  execFileSync("claude", ["--version"], { stdio: "ignore" });
+} catch {
+  console.error("claude-tui: o comando `claude` (Claude Code) não foi encontrado no PATH.");
+  process.exit(1);
+}
+
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  console.error("claude-tui: precisa rodar num terminal interativo.");
+  process.exit(1);
+}
+
+const cwd = resolve(expandHome(arg ?? process.cwd()));
+if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
+  console.error(`claude-tui: não é um diretório: ${cwd}`);
+  process.exit(1);
+}
+
+const config = await loadConfig();
+const saved = (config.tabs ?? []).filter((d) => d !== cwd && existsSync(d)).slice(0, 8);
+const tabs = [cwd, ...saved].map(newTab);
+
+const initial: AppState = {
+  tabs,
+  active: 0,
+  theme: config.theme ?? "onyx",
+  sidebar: config.sidebar ?? true,
+  sidebarMini: config.sidebarMini ?? false,
+  redact: config.redact ?? true,
+  // Economical defaults: Sonnet, low effort, folded processing details.
+  defaultModel: config.model ?? "sonnet",
+  effort: config.effort ?? "low",
+  details: config.details ?? false,
+  commands: config.commands ?? [],
+  limits: config.limits,
+};
+
+const mouse = new EventEmitter();
+const stdin = mouseFilteredStdin(
+  (e) => mouse.emit("mouse", e),
+  (focused) => mouse.emit("focus", focused),
+);
+const restoreTerminal = () => process.stdout.write(term.mouseOff + term.resetBackground);
+process.on("exit", restoreTerminal);
+
+const app = render(<App initial={initial} mouse={mouse} />, {
+  stdin,
+  alternateScreen: true,
+  // Incremental rendering garbles the first row when combined with the kitty protocol.
+  incrementalRendering: Boolean(process.env.CTUI_INCR),
+  exitOnCtrlC: false,
+  kittyKeyboard: { mode: process.env.CTUI_NO_KITTY ? "disabled" : "auto" },
+  maxFps: 30,
+});
+
+// Mouse reports start after Ink has switched to the alternate screen.
+process.stdout.write(term.mouseOn);
+
+await app.waitUntilExit();
+process.exit(0);

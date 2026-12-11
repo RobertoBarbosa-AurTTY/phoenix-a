@@ -1,0 +1,405 @@
+import { basename, isAbsolute, relative } from "node:path";
+import type { PlanLimits, SessionEvent } from "../claude/session.js";
+import type { AppState, Block, Conversation, DiffInfo, Mode, QueuedMessage, Snapshot, Tab, Task, ToolBlock } from "./types.js";
+import type { ImageThumb } from "../lib/image.js";
+
+export type Action =
+  | { type: "session"; tabId: string; event: SessionEvent; extra?: SessionExtra }
+  | { type: "undone"; tabId: string; toolIds: string[] }
+  | { type: "patch-tool"; tabId: string; toolId: string; patch: Partial<ToolBlock> }
+  | { type: "edit-text-block"; tabId: string; blockId: string; text: string; n: number }
+  | { type: "add-context"; tabId: string; text: string }
+  | { type: "send"; tabId: string; text: string; images?: ImageThumb[] }
+  | { type: "queue"; tabId: string; item: QueuedMessage }
+  | { type: "dequeue"; tabId: string }
+  | { type: "shell"; tabId: string; command: string; output: string; exitCode: number }
+  | { type: "notice"; tabId: string; text: string; tone: "info" | "error" }
+  | { type: "load-conversation"; tabId: string; sessionId: string; blocks: Block[] }
+  | { type: "new-conversation"; tabId: string }
+  | { type: "toggle-tool"; tabId: string; toolId: string }
+  | { type: "permission-done"; tabId: string; allowed: boolean; always?: string }
+  | { type: "set-mode"; tabId: string; mode: Mode }
+  | { type: "set-model"; tabId: string; model?: string }
+  | { type: "set-branch"; tabId: string; branch?: string }
+  | { type: "set-unread"; tabId: string; unread: boolean }
+  | { type: "set-conversations"; tabId: string; list: Conversation[] }
+  | { type: "set-context-files"; tabId: string; files: string[] }
+  | { type: "add-tab"; tab: Tab }
+  | { type: "close-tab"; tabId: string }
+  | { type: "set-active"; index: number }
+  | { type: "set-theme"; name: string }
+  | { type: "toggle-sidebar" }
+  | { type: "set-sidebar-mini"; mini: boolean }
+  | { type: "set-redact"; on: boolean }
+  | { type: "set-effort"; effort: string }
+  | { type: "set-default-model"; model?: string }
+  | { type: "toggle-details" }
+  | { type: "set-commands"; commands: string[] }
+  | { type: "set-limits"; limits: PlanLimits };
+
+/** Facts gathered outside the reducer (file reads) for a session event. */
+export interface SessionExtra {
+  diffs?: Record<string, DiffInfo>;
+  snapshots?: Record<string, Snapshot>;
+  after?: Record<string, string | null>;
+}
+
+let counter = 0;
+const nextId = () => `b${++counter}`;
+
+export function newTab(cwd: string): Tab {
+  return {
+    id: `tab${++counter}`,
+    cwd,
+    name: basename(cwd) || cwd,
+    blocks: [],
+    busy: false,
+    thinking: false,
+    queue: [],
+    pendingContext: [],
+    mcp: [],
+    slashCommands: [],
+    contextFiles: [],
+    tasks: [],
+    tokensIn: 0,
+    tokensOut: 0,
+    contextUsed: 0,
+    contextWindow: 200_000,
+    mode: "agent",
+    alwaysAllow: [],
+    conversations: [],
+  };
+}
+
+export function reducer(state: AppState, action: Action): AppState {
+  switch (action.type) {
+    case "add-tab":
+      return { ...state, tabs: [...state.tabs, action.tab], active: state.tabs.length };
+    case "close-tab": {
+      if (state.tabs.length <= 1) return state;
+      const tabs = state.tabs.filter((t) => t.id !== action.tabId);
+      return { ...state, tabs, active: Math.min(state.active, tabs.length - 1) };
+    }
+    case "set-active":
+      return action.index >= 0 && action.index < state.tabs.length ? { ...state, active: action.index } : state;
+    case "set-theme":
+      return { ...state, theme: action.name };
+    case "toggle-sidebar":
+      return { ...state, sidebar: !state.sidebar, sidebarMini: false };
+    case "set-redact":
+      return { ...state, redact: action.on };
+    case "set-sidebar-mini":
+      return { ...state, sidebar: true, sidebarMini: action.mini };
+    case "set-effort":
+      return { ...state, effort: action.effort };
+    case "set-default-model":
+      return { ...state, defaultModel: action.model };
+    case "toggle-details":
+      return { ...state, details: !state.details };
+    case "set-commands":
+      return { ...state, commands: action.commands };
+    case "set-limits":
+      return { ...state, limits: action.limits };
+  }
+  return {
+    ...state,
+    tabs: state.tabs.map((t) => (t.id === action.tabId ? tabReducer(t, action) : t)),
+  };
+}
+
+function tabReducer(tab: Tab, action: Action): Tab {
+  switch (action.type) {
+    case "send":
+      return {
+        ...tab,
+        blocks: [...tab.blocks, { kind: "user", id: nextId(), text: action.text, at: Date.now(), images: action.images }],
+        busy: true,
+        thinking: true,
+        pendingContext: [],
+      };
+    case "queue":
+      return { ...tab, queue: [...tab.queue, action.item] };
+    case "dequeue":
+      return { ...tab, queue: tab.queue.slice(1) };
+    case "shell":
+      return {
+        ...tab,
+        blocks: [
+          ...tab.blocks,
+          { kind: "shell", id: nextId(), command: action.command, output: action.output, exitCode: action.exitCode },
+        ],
+        pendingContext: [
+          ...tab.pendingContext,
+          `Saída de \`${action.command}\` (código ${action.exitCode}):\n\`\`\`\n${action.output.slice(-8000)}\n\`\`\``,
+        ],
+      };
+    case "notice":
+      return { ...tab, blocks: [...tab.blocks, { kind: "notice", id: nextId(), text: action.text, tone: action.tone }] };
+    case "load-conversation":
+      return {
+        ...tab,
+        sessionId: action.sessionId,
+        blocks: action.blocks,
+        busy: false,
+        thinking: false,
+        permission: undefined,
+        tasks: [],
+        tokensIn: 0,
+        tokensOut: 0,
+        contextUsed: 0,
+        contextFiles: collectFiles(tab, action.blocks),
+      };
+    case "new-conversation":
+      return {
+        ...tab,
+        pendingContext: [],
+        sessionId: undefined,
+        blocks: [],
+        busy: false,
+        thinking: false,
+        permission: undefined,
+        queue: [],
+        tasks: [],
+        tokensIn: 0,
+        tokensOut: 0,
+        contextUsed: 0,
+        contextFiles: tab.contextFiles.filter((f) => f === "CLAUDE.md"),
+      };
+    case "toggle-tool":
+      return mapTool(tab, action.toolId, (b) => ({ ...b, expanded: !b.expanded }));
+    case "permission-done": {
+      const p = tab.permission;
+      if (!p) return tab;
+      let next: Tab = {
+        ...tab,
+        permission: undefined,
+        alwaysAllow: action.always ? [...tab.alwaysAllow, action.always] : tab.alwaysAllow,
+      };
+      if (!action.allowed) next = mapTool(next, p.toolUseId, (b) => ({ ...b, status: "denied" }));
+      return next;
+    }
+    case "set-mode":
+      return { ...tab, mode: action.mode };
+    case "set-model":
+      return { ...tab, modelOverride: action.model };
+    case "set-branch":
+      return { ...tab, branch: action.branch };
+    case "set-unread":
+      return { ...tab, unread: action.unread };
+    case "set-conversations":
+      return { ...tab, conversations: action.list };
+    case "set-context-files":
+      return { ...tab, contextFiles: action.files };
+    case "session":
+      return sessionReducer(tab, action.event, action.extra ?? {});
+    case "undone": {
+      const ids = new Set(action.toolIds);
+      return { ...tab, blocks: tab.blocks.map((b) => (b.kind === "tool" && ids.has(b.id) ? { ...b, undone: true } : b)) };
+    }
+    case "patch-tool":
+      return mapTool(tab, action.toolId, (b) => ({ ...b, ...action.patch }));
+    case "edit-text-block":
+      return {
+        ...tab,
+        blocks: tab.blocks.map((b) =>
+          b.kind === "text" && b.id === action.blockId
+            ? { ...b, text: action.text, edited: [...new Set([...(b.edited ?? []), action.n])] }
+            : b,
+        ),
+      };
+    case "add-context":
+      return { ...tab, pendingContext: [...tab.pendingContext, action.text] };
+  }
+  return tab;
+}
+
+function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
+  const diffs = extra.diffs ?? {};
+  switch (e.type) {
+    case "init":
+      return {
+        ...tab,
+        sessionId: e.sessionId,
+        model: e.model,
+        mcp: e.mcpServers,
+        slashCommands: e.slashCommands,
+      };
+    case "thinking":
+      return { ...tab, thinking: true };
+    case "message-start":
+      return { ...tab, contextUsed: e.contextTokens, thinking: true };
+    case "text-start":
+      return { ...tab, thinking: false, blocks: [...tab.blocks, { kind: "text", id: e.key, text: "", at: Date.now() }] };
+    case "text-delta": {
+      const blocks = tab.blocks.slice();
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        const b = blocks[i]!;
+        if (b.kind === "text" && b.id === e.key) {
+          blocks[i] = { ...b, text: b.text + e.text };
+          return { ...tab, blocks };
+        }
+      }
+      return { ...tab, blocks: [...blocks, { kind: "text", id: e.key, text: e.text, at: Date.now() }] };
+    }
+    case "tool-start":
+      if (tab.blocks.some((b) => b.kind === "tool" && b.id === e.id)) return tab;
+      return {
+        ...tab,
+        thinking: false,
+        blocks: [
+          ...tab.blocks,
+          { kind: "tool", id: e.id, name: e.name, input: {}, status: "running", startedAt: Date.now(), expanded: false },
+        ],
+      };
+    case "assistant": {
+      let next = tab;
+      for (const c of e.content) {
+        if (c.type === "text" && !e.streamed && typeof c.text === "string" && c.text.trim()) {
+          next = { ...next, blocks: [...next.blocks, { kind: "text", id: nextId(), text: c.text, at: Date.now() }] };
+        } else if (c.type === "tool_use") {
+          const tu = c as { id: string; name: string; input: Record<string, unknown> };
+          const exists = next.blocks.some((b) => b.kind === "tool" && b.id === tu.id);
+          const base: ToolBlock = {
+            kind: "tool",
+            id: tu.id,
+            name: tu.name,
+            input: tu.input ?? {},
+            status: "running",
+            startedAt: Date.now(),
+            expanded: false,
+          };
+          const diff = diffs[tu.id];
+          const snapshot = extra.snapshots?.[tu.id];
+          const add = { ...(diff ? { diff } : {}), ...(snapshot ? { snapshot } : {}) };
+          next = exists
+            ? mapTool(next, tu.id, (b) => ({ ...b, input: tu.input ?? {}, ...add }))
+            : { ...next, blocks: [...next.blocks, { ...base, ...add }] };
+          next = trackTool(next, tu.name, tu.input ?? {});
+        }
+      }
+      return next;
+    }
+    case "tool-result": {
+      let next = mapTool(tab, e.toolUseId, (b) => ({
+        ...b,
+        status: b.status === "denied" ? "denied" : e.isError ? "error" : "ok",
+        result: e.text,
+        durationMs: Date.now() - b.startedAt,
+        ...(b.snapshot && extra.after && e.toolUseId in extra.after
+          ? { snapshot: { ...b.snapshot, after: extra.after[e.toolUseId] } }
+          : {}),
+      }));
+      const tool = next.blocks.find((b): b is ToolBlock => b.kind === "tool" && b.id === e.toolUseId);
+      if (tool?.name === "TaskCreate") {
+        const id = e.text.match(/#(\d+)/)?.[1];
+        const tasks = next.tasks.slice();
+        const pending = tasks.findLastIndex((t) => !t.id && t.content === tool.input.subject);
+        if (id && pending >= 0) tasks[pending] = { ...tasks[pending]!, id };
+        next = { ...next, tasks };
+      }
+      return { ...next, thinking: true };
+    }
+    case "permission":
+      return {
+        ...tab,
+        thinking: false,
+        permission: {
+          requestId: e.requestId,
+          toolName: e.toolName,
+          toolUseId: e.toolUseId,
+          input: e.input,
+          description: e.description,
+        },
+      };
+    case "result": {
+      const u = e.usage;
+      const blocks =
+        e.isError && e.text
+          ? [...tab.blocks, { kind: "notice" as const, id: nextId(), text: e.text, tone: "error" as const }]
+          : tab.blocks;
+      return {
+        ...tab,
+        blocks: finishRunningTools(blocks),
+        busy: false,
+        thinking: false,
+        permission: undefined,
+        sessionId: e.sessionId || tab.sessionId,
+        tokensIn:
+          tab.tokensIn +
+          (u.input_tokens ?? 0) +
+          (u.cache_read_input_tokens ?? 0) +
+          (u.cache_creation_input_tokens ?? 0),
+        tokensOut: tab.tokensOut + (u.output_tokens ?? 0),
+        contextWindow: e.contextWindow ?? tab.contextWindow,
+      };
+    }
+    case "limits":
+      return tab;
+    case "exit": {
+      if (!tab.busy && !e.error) return tab;
+      const blocks: Block[] = e.error
+        ? [...tab.blocks, { kind: "notice", id: nextId(), text: e.error, tone: "error" }]
+        : tab.blocks;
+      return { ...tab, blocks: finishRunningTools(blocks), busy: false, thinking: false, permission: undefined };
+    }
+  }
+}
+
+function finishRunningTools(blocks: Block[]): Block[] {
+  return blocks.map((b) => (b.kind === "tool" && b.status === "running" ? { ...b, status: "error" } : b));
+}
+
+function mapTool(tab: Tab, id: string, fn: (b: ToolBlock) => ToolBlock): Tab {
+  let changed = false;
+  const blocks = tab.blocks.map((b) => {
+    if (b.kind === "tool" && b.id === id) {
+      changed = true;
+      return fn(b);
+    }
+    return b;
+  });
+  return changed ? { ...tab, blocks } : tab;
+}
+
+/** Updates sidebar context files and tasks from a tool call. */
+function trackTool(tab: Tab, name: string, input: Record<string, unknown>): Tab {
+  let next = tab;
+  const file = input.file_path ?? input.notebook_path;
+  if (typeof file === "string") {
+    const rel = isAbsolute(file) ? relative(tab.cwd, file) : file;
+    const shown = rel.startsWith("..") ? file : rel;
+    if (!next.contextFiles.includes(shown)) next = { ...next, contextFiles: [...next.contextFiles, shown] };
+  }
+  if (name === "TodoWrite" && Array.isArray(input.todos)) {
+    const tasks: Task[] = (input.todos as { content?: string; status?: Task["status"] }[]).map((t) => ({
+      content: t.content ?? "",
+      status: t.status ?? "pending",
+    }));
+    next = { ...next, tasks };
+  } else if (name === "TaskCreate" && typeof input.subject === "string") {
+    next = { ...next, tasks: [...next.tasks, { content: input.subject, status: "pending" }] };
+  } else if (name === "TaskUpdate" && input.taskId !== undefined) {
+    const id = String(input.taskId);
+    next = {
+      ...next,
+      tasks: next.tasks
+        .filter((t) => !(t.id === id && input.status === "deleted"))
+        .map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                status: (input.status as Task["status"]) ?? t.status,
+                content: typeof input.subject === "string" ? input.subject : t.content,
+              }
+            : t,
+        ),
+    };
+  }
+  return next;
+}
+
+function collectFiles(tab: Tab, blocks: Block[]): string[] {
+  let next: Tab = { ...tab, contextFiles: tab.contextFiles.filter((f) => f === "CLAUDE.md"), tasks: [] };
+  for (const b of blocks) if (b.kind === "tool") next = trackTool(next, b.name, b.input);
+  return next.contextFiles;
+}

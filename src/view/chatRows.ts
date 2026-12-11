@@ -1,0 +1,601 @@
+import { isAbsolute, relative } from "node:path";
+import { I } from "../ui/icons.js";
+import { linkify } from "../lib/sourceRefs.js";
+import { copyStore, markdownRows } from "../text/markdown.js";
+import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows, wrapSegs } from "../text/segments.js";
+import type { Theme } from "../theme.js";
+import type { Block, DiffInfo, Permission, Tab, ToolBlock } from "../state/types.js";
+import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
+
+export interface ChatLayout {
+  rows: Row[];
+  /** Row index of each tool header, for keyboard selection. */
+  toolRows: Map<string, number>;
+  /** Row of the inline code editor's cursor line, to keep it on screen. */
+  cursorRow?: number;
+}
+
+interface Ctx {
+  cols: number;
+  t: Theme;
+  cwd: string;
+  selected?: string;
+  frame: string;
+  waiting?: string;
+  copied?: string;
+  details: boolean;
+  expanded: Set<string>;
+  codeEdit?: CodeEdit;
+}
+
+/** Columns of padding inside a bubble, on each side. */
+const PAD = 2;
+
+const cache = new WeakMap<Block, { key: string; rows: Row[] }>();
+
+export interface ChatOptions {
+  /** Action id of the keyboard-selected row ("tool:<id>" or "group:<id>"). */
+  selected?: string;
+  frame: string;
+  copied?: string;
+  details: boolean;
+  expanded: Set<string>;
+  codeEdit?: CodeEdit;
+}
+
+export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): ChatLayout {
+  const ctx: Ctx = { cols, t, cwd: tab.cwd, waiting: tab.permission?.toolUseId, ...o };
+  const toolRows = new Map<string, number>();
+  if (tab.blocks.length === 0) return { rows: welcomeRows(tab, ctx), toolRows };
+
+  const claudeW = claudeWidth(cols);
+  const rows: Row[] = [];
+  for (const turn of groupTurns(tab.blocks)) {
+    if (rows.length > 0) rows.push(blankRow());
+    if (turn.kind === "user") rows.push(...userBubble(turn.block, ctx));
+    else if (turn.kind === "claude") rows.push(...claudeBubble(turn.blocks, ctx, claudeW));
+    else rows.push(...blockRows(turn.block, { ...ctx, cols: claudeW }));
+  }
+
+  if (tab.permission) {
+    rows.push(blankRow(), ...permissionRows(tab.permission, { ...ctx, cols: claudeW }));
+  }
+  const status = statusText(tab);
+  if (status) {
+    rows.push(blankRow(), {
+      segs: [
+        { text: ` ${ctx.frame}`, fg: t.accent },
+        { text: ` ${status}`, fg: t.dim },
+      ],
+    });
+  }
+  let cursorRow: number | undefined;
+  const ce = o.codeEdit;
+  const curLine = ce ? ce.editor.value.slice(0, ce.editor.cursor).split("\n").length - 1 : -1;
+  rows.forEach((r, i) => {
+    if (r.action?.startsWith("tool:") || r.action?.startsWith("group:")) toolRows.set(r.action, i);
+    if (ce && cursorRow === undefined && r.segs.some((s) => s.action === `ce:eol:${curLine}`)) cursorRow = i;
+  });
+  return { rows, toolRows, cursorRow };
+}
+
+const claudeWidth = (cols: number) => (cols >= 70 ? Math.min(cols - 6, 120) : cols);
+
+type Turn =
+  | { kind: "user"; block: Extract<Block, { kind: "user" }> }
+  | { kind: "claude"; blocks: Block[] }
+  | { kind: "other"; block: Block };
+
+function groupTurns(blocks: Block[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const b of blocks) {
+    if (b.kind === "user") turns.push({ kind: "user", block: b });
+    else if (b.kind === "text" || b.kind === "tool") {
+      const last = turns[turns.length - 1];
+      if (last?.kind === "claude") last.blocks.push(b);
+      else turns.push({ kind: "claude", blocks: [b] });
+    } else turns.push({ kind: "other", block: b });
+  }
+  return turns;
+}
+
+function hhmm(ms: number | undefined): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function copyButton(action: string, ctx: Ctx): Seg {
+  const done = ctx.copied === action;
+  return { text: done ? `${I.check} copiado` : `${I.copy} copiar`, fg: done ? ctx.t.green : ctx.t.dim, action };
+}
+
+/** Wraps rows in a rounded bubble of width `w`, starting `left` columns in. */
+function bubble(content: Row[], w: number, bg: string, left: number): Row[] {
+  const inner = w - PAD * 2;
+  const offset: Seg[] = left > 0 ? [{ text: " ".repeat(left) }] : [];
+  const side: Seg = { text: " ".repeat(PAD), bg };
+  return [
+    { segs: [...offset, { text: "▗" + "▄".repeat(Math.max(0, w - 2)) + "▖", fg: bg }] },
+    ...content.map((r) => ({
+      action: r.action,
+      segs: [...offset, side, ...fit(withBg(r, r.bg ?? bg), inner, r.bg ?? bg), side],
+    })),
+    { segs: [...offset, { text: "▝" + "▀".repeat(Math.max(0, w - 2)) + "▘", fg: bg }] },
+  ];
+}
+
+function withBg(r: Row, bg: string): Seg[] {
+  return r.segs.map((s) => (s.bg ? s : { ...s, bg }));
+}
+
+function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
+  const { t, cols } = ctx;
+  const maxInner = Math.max(8, Math.min(Math.floor(cols * 0.72), 96) - PAD * 2);
+  const text = sanitize(b.text).replace(/\s+$/, "");
+  const lines = text ? wrapSegs([{ text, fg: t.white }], maxInner) : [];
+  const pictures: Seg[][] = [];
+  for (const img of b.images ?? []) {
+    if (pictures.length) pictures.push([]);
+    for (const row of img.rows) pictures.push(row.map((c) => ({ text: "▀", fg: c.top, bg: c.bottom })));
+    pictures.push([{ text: `${I.image} ${img.width}×${img.height}`, fg: t.dim }]);
+  }
+  if (pictures.length && lines.length) pictures.push([]);
+  const body = [...pictures, ...lines];
+  const inner = Math.max(4, ...body.map(segsWidth));
+  const w = inner + PAD * 2;
+  const action = `copy:msg:${b.id}`;
+  copyStore.set(action, b.text);
+  const meta: Seg[] = [
+    copyButton(action, ctx),
+    { text: "   " },
+    { text: "você", fg: t.blue, bold: true },
+    ...(b.at ? [{ text: ` · ${hhmm(b.at)}`, fg: t.dim }] : []),
+    { text: " " },
+  ];
+  return [
+    { segs: [{ text: " ".repeat(Math.max(0, cols - segsWidth(meta))) }, ...meta] },
+    ...bubble(body.map((segs) => ({ segs })), w, t.bubbleUser, Math.max(0, cols - w)),
+  ];
+}
+
+function claudeBubble(blocks: Block[], ctx: Ctx, w: number): Row[] {
+  const { t } = ctx;
+  const inner = w - PAD * 2;
+  const innerCtx: Ctx = { ...ctx, cols: inner };
+  const content: Row[] = [];
+  let prev: string | undefined;
+  const add = (b: Block, c: Ctx = innerCtx) => {
+    const kind: string = b.kind === "tool" ? "tool" : "text";
+    if (content.length > 0 && (kind !== prev || prev === "diff")) content.push(blankRow());
+    content.push(...blockRows(b, c));
+    prev = b.kind === "tool" && b.diff ? "diff" : kind;
+  };
+
+  // Clean mode: everything up to the last tool call (tools and the "now I will…"
+  // messages between them) folds into one line; only the final answer shows.
+  const lastTool = ctx.details ? -1 : blocks.findLastIndex((b) => b.kind === "tool");
+  if (lastTool >= 0) {
+    const folded = blocks.slice(0, lastTool + 1);
+    const action = `group:${folded[0]!.id}`;
+    const open = ctx.expanded.has(action);
+    content.push(groupRow(folded, action, open, innerCtx));
+    prev = "tool";
+    if (open) {
+      for (const b of folded) add(b, { ...innerCtx, t: b.kind === "text" ? dimTheme(t) : t });
+    } else {
+      // The diff of an edit waiting for permission is what the user has to judge.
+      const pending = folded.find((b): b is ToolBlock => b.kind === "tool" && b.id === ctx.waiting && !!b.diff);
+      if (pending?.diff) {
+        const ce = ctx.codeEdit;
+        if (ce && ce.target.kind === "perm" && ce.target.toolId === pending.id)
+          content.push(...codeEditorRows(ce, innerCtx.cols, t, saveLabel(ce)));
+        else content.push(...diffRows(pending.diff, innerCtx, "cedit:perm"));
+        prev = "diff";
+      }
+    }
+    for (const b of blocks.slice(lastTool + 1)) add(b);
+  } else {
+    for (const b of blocks) add(b);
+  }
+  if (content.length === 0) content.push({ segs: [{ text: `${ctx.frame} pensando…`, fg: t.dim }] });
+
+  const texts = blocks.filter((b): b is Extract<Block, { kind: "text" }> => b.kind === "text").map((b) => b.text);
+  const first = blocks[0]!;
+  const at = blocks.map((b) => (b.kind === "text" ? b.at : b.kind === "tool" && b.startedAt ? b.startedAt : undefined)).find(Boolean);
+  const left: Seg[] = [
+    { text: " ✻ ", fg: t.accent },
+    { text: "claude", fg: t.accent, bold: true },
+    ...(at ? [{ text: ` · ${hhmm(at)}`, fg: t.dim }] : []),
+  ];
+  const right: Seg[] = [];
+  const edits = blocks.filter((b): b is ToolBlock => b.kind === "tool" && b.status === "ok" && b.snapshot?.after !== undefined);
+  if (edits.length) {
+    const files = new Set(edits.map((b) => b.snapshot!.path)).size;
+    if (edits.every((b) => b.undone)) right.push({ text: `${I.undo} desfeito`, fg: t.dim }, { text: "   " });
+    else
+      right.push(
+        { text: `${I.undo} desfazer${files > 1 ? ` (${files} arquivos)` : ""}`, fg: t.yellow, action: `undo:${first.id}` },
+        { text: "   " },
+      );
+  }
+  if (texts.length) {
+    const action = `copy:turn:${first.id}`;
+    copyStore.set(action, texts.join("\n\n"));
+    right.push(copyButton(action, ctx), { text: " " });
+  }
+  const gap = Math.max(1, w - segsWidth(left) - segsWidth(right));
+  return [{ segs: [...left, { text: " ".repeat(gap) }, ...right] }, ...bubble(content, w, t.bubbleClaude, 0)];
+}
+
+/** One line standing for a run of tool calls: "▸ 8 ações · Read ×5 · Bash ×3        ✓ 12.4s". */
+function groupRow(blocks: Block[], action: string, open: boolean, ctx: Ctx): Row {
+  const { t } = ctx;
+  const tools = blocks.filter((b): b is ToolBlock => b.kind === "tool");
+  const counts = new Map<string, number>();
+  for (const b of tools) counts.set(b.name, (counts.get(b.name) ?? 0) + 1);
+  const summary = [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · ");
+  const running = tools.find((b) => b.status === "running");
+  const errors = tools.filter((b) => b.status === "error").length;
+  const denied = tools.filter((b) => b.status === "denied").length;
+  const selected = ctx.selected === action;
+
+  let meta: Seg[];
+  if (running && running.id === ctx.waiting) meta = rightMeta(`${I.alert} aguardando permissão`, t.yellow);
+  else if (running) meta = rightMeta(`${ctx.frame} ${running.name}…`, t.yellow);
+  else {
+    const started = tools.map((b) => b.startedAt).filter((n) => n > 0);
+    const ended = tools.map((b) => (b.startedAt > 0 && b.durationMs !== undefined ? b.startedAt + b.durationMs : 0));
+    const secs = started.length ? (Math.max(...ended) - Math.min(...started)) / 1000 : 0;
+    const parts = [errors ? `${I.error} ${errors} erro${errors > 1 ? "s" : ""}` : "", denied ? `⊘ ${denied} negada${denied > 1 ? "s" : ""}` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    const done = secs > 0 ? `${I.check} ${secs.toFixed(1)}s` : I.check;
+    meta = rightMeta(parts ? `${parts} · ${done}` : done, errors || denied ? t.red : t.green);
+  }
+  const n = tools.length;
+  return alignRight(
+    {
+      action,
+      bg: selected ? t.selected : t.toolBg,
+      segs: [
+        { text: open ? " ▾ " : " ▸ ", fg: selected ? t.accent : t.purple },
+        { text: `${n} ${n === 1 ? "ação" : "ações"}`, fg: t.purple },
+        { text: "   " },
+        { text: summary, fg: t.dim },
+        ...meta,
+      ],
+    },
+    ctx.cols,
+  );
+}
+
+function dimTheme(t: Theme): Theme {
+  return { ...t, text: t.dim, white: t.dim };
+}
+
+function statusText(tab: Tab): string | undefined {
+  if (tab.permission) return "aguardando sua decisão…";
+  if (!tab.busy) return tab.queue.length ? `${tab.queue.length} mensagem(ns) na fila` : undefined;
+  const running = [...tab.blocks].reverse().find((b): b is ToolBlock => b.kind === "tool" && b.status === "running");
+  const queued = tab.queue.length ? ` · ${tab.queue.length} na fila` : "";
+  if (running && !tab.thinking) return `executando ${running.name}…${queued}  (esc para cancelar)`;
+  return `pensando…${queued}  (esc para cancelar)`;
+}
+
+function blockRows(block: Block, ctx: Ctx): Row[] {
+  const animated = block.kind === "tool" && block.status === "running";
+  const copied = block.kind === "text" && ctx.copied?.startsWith(`copy:${block.id}:`) ? ctx.copied : "";
+  const key = `${ctx.cols}|${ctx.t.name}|${ctx.t.text}|${ctx.selected === `tool:${block.id}`}|${animated ? ctx.frame : ""}|${ctx.waiting === block.id}|${copied}`;
+  if (editsBlock(block, ctx)) return renderBlock(block, ctx);
+  const hit = cache.get(block);
+  if (hit && hit.key === key) return hit.rows;
+  const rows = renderBlock(block, ctx);
+  cache.set(block, { key, rows });
+  return rows;
+}
+
+function editsBlock(block: Block, ctx: Ctx): boolean {
+  const target = ctx.codeEdit?.target;
+  if (!target) return false;
+  return target.kind === "block" ? target.blockId === block.id : target.toolId === block.id;
+}
+
+function saveLabel(ce: CodeEdit): string {
+  return ce.target.kind === "perm" ? "salvar e permitir" : ce.target.kind === "applied" ? "salvar no arquivo" : "salvar";
+}
+
+/** Code locations (`src/x.ts:42`) become clickable links that preview the code. */
+function linkRows(rows: Row[], ctx: Ctx): Row[] {
+  return rows.map((r) => ({ ...r, segs: linkify(r.segs, ctx.cwd, ctx.t.blue) }));
+}
+
+function renderBlock(block: Block, ctx: Ctx): Row[] {
+  const { t, cols } = ctx;
+  switch (block.kind) {
+    case "user":
+      return wrapRows([{ text: sanitize(block.text), fg: t.text }], cols);
+    case "text":
+      return linkRows(markdownRows(block.text, cols, t, {
+        id: block.id,
+        copied: ctx.copied,
+        edited: block.edited,
+        editing:
+          ctx.codeEdit?.target.kind === "block" && ctx.codeEdit.target.blockId === block.id
+            ? { n: ctx.codeEdit.target.n, rows: codeEditorRows(ctx.codeEdit, cols, t, saveLabel(ctx.codeEdit)) }
+            : undefined,
+      }), ctx);
+    case "notice": {
+      const color = block.tone === "error" ? t.red : t.dim;
+      return wrapRows([{ text: sanitize(block.text), fg: color }], cols, {
+        first: [{ text: block.tone === "error" ? ` ${I.error} ` : " • ", fg: color }],
+      });
+    }
+    case "shell": {
+      const rows: Row[] = [
+        {
+          segs: [
+            { text: " ! ", fg: t.yellow, bold: true },
+            { text: block.command, fg: t.text },
+            ...rightMeta(block.exitCode === 0 ? I.check : `${I.error} ${block.exitCode}`, block.exitCode === 0 ? t.green : t.red),
+          ],
+          bg: t.toolBg,
+        },
+      ];
+      rows.push(...outputRows(block.output, ctx, 20));
+      return rows.map((r) => alignRight(r, cols));
+    }
+    case "tool":
+      return toolRows(block, ctx);
+  }
+}
+
+// ---------------------------------------------------------------- tools
+
+function toolRows(b: ToolBlock, ctx: Ctx): Row[] {
+  const { t, cols } = ctx;
+  const selected = ctx.selected === `tool:${b.id}`;
+  const bg = selected ? t.selected : t.toolBg;
+  const arrow = b.expanded ? "▾" : "▸";
+  const header: Row = {
+    action: `tool:${b.id}`,
+    segs: [
+      { text: ` ${arrow} `, fg: selected ? t.accent : t.purple },
+      { text: b.name, fg: t.purple },
+      { text: "  " },
+      { text: toolSummary(b, ctx.cwd), fg: t.text },
+      ...toolMeta(b, ctx),
+    ],
+    bg,
+  };
+  const rows: Row[] = [alignRight(header, cols)];
+  if (b.expanded) {
+    if (b.name === "Bash" && typeof b.input.description === "string") {
+      rows.push({ segs: [{ text: `   ${b.input.description}`, fg: t.dim, italic: true }], bg: t.codeBg });
+    }
+    rows.push(...outputRows(b.result ?? JSON.stringify(b.input, null, 2), ctx, 40));
+  }
+  const ce = ctx.codeEdit;
+  if (ce && ce.target.kind !== "block" && ce.target.toolId === b.id) {
+    rows.push(...codeEditorRows(ce, cols, t, saveLabel(ce)));
+    return rows;
+  }
+  if (b.diff) rows.push(...diffRows(b.diff, ctx, editAction(b, ctx)));
+  return rows;
+}
+
+function toolSummary(b: ToolBlock, cwd: string): string {
+  const i = b.input;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const path = (v: unknown) => {
+    const p = str(v);
+    if (!p || !isAbsolute(p)) return p;
+    const rel = relative(cwd, p);
+    return rel.startsWith("..") ? p : rel;
+  };
+  switch (b.name) {
+    case "Read":
+    case "Write":
+    case "Edit":
+    case "MultiEdit":
+      return path(i.file_path);
+    case "NotebookEdit":
+      return path(i.notebook_path);
+    case "Bash":
+      return str(i.command).split("\n")[0] ?? "";
+    case "Grep":
+      return `"${str(i.pattern)}"${i.path ? ` em ${path(i.path)}` : ""}`;
+    case "Glob":
+      return str(i.pattern);
+    case "WebFetch":
+      return str(i.url);
+    case "WebSearch":
+      return str(i.query);
+    case "Task":
+    case "Agent":
+      return str(i.description);
+    case "TodoWrite":
+      return `${Array.isArray(i.todos) ? i.todos.length : 0} tarefas`;
+  }
+  const first = Object.values(i).find((v) => typeof v === "string");
+  return sanitize(str(first)).split("\n")[0] ?? "";
+}
+
+function toolMeta(b: ToolBlock, ctx: Ctx): Seg[] {
+  const { t } = ctx;
+  if (b.status === "running" && ctx.waiting === b.id) return rightMeta(`${I.alert} aguardando permissão`, t.yellow);
+  if (b.status === "running") return rightMeta(`${ctx.frame} executando`, t.yellow);
+  if (b.status === "denied") return rightMeta("⊘ negado", t.red);
+  if (b.status === "error") return rightMeta(`${I.error} erro · ⏎ ${b.expanded ? "recolher" : "expandir"}`, t.red);
+  const hint = b.expanded ? "⏎ recolher" : "⏎ expandir";
+  if (b.name === "Read" && b.result) {
+    const lines = b.result.replace(/\n$/, "").split("\n").length;
+    return rightMeta(`${lines} linhas · ${hint}`, t.dim);
+  }
+  if (b.durationMs !== undefined && b.startedAt > 0) {
+    return rightMeta(`${I.check} ${(b.durationMs / 1000).toFixed(1)}s`, t.green);
+  }
+  return rightMeta(`${I.check} · ${hint}`, t.green);
+}
+
+/** Marker segment: alignRight() moves everything after it to the right edge. */
+const RIGHT = "\u0000right";
+
+function rightMeta(text: string, fg: string): Seg[] {
+  return [{ text: RIGHT }, { text: `${text} `, fg }];
+}
+
+function alignRight(row: Row, cols: number): Row {
+  const idx = row.segs.findIndex((s) => s.text === RIGHT);
+  if (idx < 0) return row;
+  const right = row.segs.slice(idx + 1);
+  const rw = segsWidth(right);
+  const left = fit(row.segs.slice(0, idx), Math.max(0, cols - rw - 1), row.bg);
+  return { ...row, segs: [...left, { text: " " }, ...right] };
+}
+
+function outputRows(text: string, ctx: Ctx, max: number): Row[] {
+  const { t, cols } = ctx;
+  const lines = sanitize(text).replace(/\n+$/, "").split("\n");
+  const shown = lines.slice(0, max);
+  const rows = shown.flatMap((line) =>
+    wrapRows([{ text: line || " ", fg: t.dim }], cols, { first: [{ text: "   " }], rest: [{ text: "   " }], bg: t.codeBg }),
+  );
+  if (lines.length > max) {
+    rows.push({ segs: [{ text: `   … +${lines.length - max} linhas`, fg: t.dim, italic: true }], bg: t.codeBg });
+  }
+  return linkRows(rows, ctx);
+}
+
+/** The "✎ editar" action on a diff: before permission, or after the edit ran. */
+function editAction(b: ToolBlock, ctx: Ctx): string | undefined {
+  if (b.name !== "Edit" && b.name !== "Write") return undefined;
+  if (ctx.waiting === b.id) return "cedit:perm";
+  if (b.status === "ok" && !b.undone) return `cedit:tool:${b.id}`;
+  return undefined;
+}
+
+function diffRows(d: DiffInfo, ctx: Ctx, edit?: string): Row[] {
+  const { t, cols } = ctx;
+  const last = d.startLine + Math.max(d.removed.length, d.added.length) + 1;
+  const numW = Math.max(3, String(last).length);
+  const num = (n: number | undefined) =>
+    n === undefined || d.startLine === 0 ? " ".repeat(numW) : String(n).padStart(numW);
+  const line = (sign: string, n: number | undefined, text: string, fg: string, bg: string): Row => ({
+    segs: fit([{ text: ` ${sign} ${num(n)}   `, fg }, { text: sanitize(text), fg }], cols, bg),
+    bg,
+  });
+
+  const shown = isAbsolute(d.file) && !relative(ctx.cwd, d.file).startsWith("..") ? relative(ctx.cwd, d.file) : d.file;
+  const head: Seg[] = [{ text: ` ${shown}`, fg: t.dim }];
+  if (edit) {
+    const label = edit === "cedit:perm" ? `${I.edit} editar antes de aplicar ` : `${I.edit} editar `;
+    head.push({ text: " ".repeat(Math.max(1, cols - segsWidth(head) - width(label))) }, { text: label, fg: t.blue, action: edit });
+  }
+  const rows: Row[] = [{ segs: head, bg: t.codeBg }];
+  if (d.before !== undefined) rows.push(line(" ", d.startLine - 1, d.before, t.dim, t.codeBg));
+  d.removed.forEach((l, i) => rows.push(line("-", d.startLine + i, l, t.red, t.delBg)));
+  d.added.forEach((l, i) => rows.push(line("+", d.startLine + i, l, t.green, t.addBg)));
+  if (d.hidden > 0) rows.push({ segs: [{ text: `   … +${d.hidden} linhas`, fg: t.dim, italic: true }], bg: t.codeBg });
+  if (d.after !== undefined) {
+    rows.push(line(" ", d.startLine + d.removed.length, d.after, t.dim, t.codeBg));
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------- permission
+
+function permissionRows(p: Permission, ctx: Ctx): Row[] {
+  const { t, cols } = ctx;
+  const inner = cols - 4;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const file = str(p.input.file_path);
+  const shownFile = file && isAbsolute(file) && !relative(ctx.cwd, file).startsWith("..") ? relative(ctx.cwd, file) : file;
+  const title =
+    p.toolName === "Edit" || p.toolName === "Write" || p.toolName === "MultiEdit"
+      ? `Permitir edição em ${shownFile}?`
+      : p.toolName === "Bash"
+        ? "Permitir este comando?"
+        : `Permitir ${p.toolName}?`;
+
+  const body: Row[] = [...wrapRows([{ text: `${I.alert} ${title}`, fg: t.yellow, bold: true }], inner)];
+  const ce = ctx.codeEdit;
+  if (ce?.target.kind === "perm" && p.toolName !== "Edit" && p.toolName !== "Write") {
+    body.push(...codeEditorRows(ce, inner, t, "salvar e permitir"));
+  } else if (p.toolName === "Bash") {
+    body.push(
+      ...wrapRows([{ text: str(p.input.command), fg: t.white }], inner, { first: [{ text: "$ ", fg: t.dim }] }),
+    );
+  } else if (p.toolName !== "Edit" && p.toolName !== "Write" && p.description) {
+    body.push(...wrapRows([{ text: p.description, fg: t.text }], inner));
+  }
+  if (ce?.target.kind === "perm") {
+    body.push({
+      segs: [{ text: "editando · ", fg: t.dim }, { text: "ctrl+s", fg: t.green, bold: true }, { text: " salva e permite · ", fg: t.dim }, { text: "esc", fg: t.red, bold: true }, { text: " volta", fg: t.dim }],
+    });
+  } else body.push({
+    segs: [
+      ...key("s", "sim", t.green, t),
+      ...key("S", "sempre nesta sessão", t.green, t),
+      ...key("n", "não", t.red, t),
+      ...key("e", "editar antes", t.blue, t),
+    ],
+  });
+
+  // Edge rows keep the page background: the box line is drawn mid-cell.
+  const edge = (l: string, r: string): Row => ({
+    segs: [{ text: l + "─".repeat(Math.max(0, cols - 2)) + r, fg: t.yellow }],
+  });
+  return [
+    edge("╭", "╮"),
+    ...body.map((r) => ({
+      segs: [{ text: "│ ", fg: t.yellow }, ...fit(r.segs, inner), { text: " │", fg: t.yellow }],
+    })),
+    edge("╰", "╯"),
+  ];
+}
+
+function key(k: string, label: string, color: string, t: Theme): Seg[] {
+  const action = `perm:${k}`;
+  return [
+    { text: "[", fg: t.text, action },
+    { text: k, fg: color, bold: true, action },
+    { text: `] ${label}`, fg: t.text, action },
+    { text: "   " },
+  ];
+}
+
+// ------------------------------------------------------------- welcome
+
+function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
+  const { t, cols } = ctx;
+  const center = (segs: Seg[]): Row => {
+    const pad = Math.max(0, Math.floor((cols - segsWidth(segs)) / 2));
+    return { segs: [{ text: " ".repeat(pad) }, ...segs] };
+  };
+  return [
+    blankRow(),
+    blankRow(),
+    center([{ text: "✻ claude-tui", fg: t.accent, bold: true }]),
+    blankRow(),
+    center([{ text: tab.cwd, fg: t.dim }]),
+    blankRow(),
+    center([{ text: "Escreva uma mensagem e tecle ⏎ para começar.", fg: t.text }]),
+    center([
+      { text: "@", fg: t.accent },
+      { text: " arquivo   ", fg: t.dim },
+      { text: "/", fg: t.accent },
+      { text: " comando   ", fg: t.dim },
+      { text: "!", fg: t.accent },
+      { text: " shell   ", fg: t.dim },
+      { text: "^k", fg: t.accent },
+      { text: " paleta   ", fg: t.dim },
+      { text: "F1", fg: t.accent },
+      { text: " ajuda", fg: t.dim },
+    ]),
+    blankRow(),
+    tab.conversations.length
+      ? center([{ text: `${tab.conversations.length} conversa(s) anteriores no painel ao lado (tab para navegar)`, fg: t.dim }])
+      : blankRow(),
+  ].map((r) => ({ ...r, segs: r.segs.filter((s) => width(s.text) > 0) }));
+}
