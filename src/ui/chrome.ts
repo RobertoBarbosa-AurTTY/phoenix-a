@@ -88,8 +88,9 @@ function limitSegs(l: PlanLimits | undefined, t: Theme): Seg[] {
       { text: ` ${Math.round(v * 100)}%`, fg: color, action: "usage" },
     ];
   };
-  const session = part("sessão", l.session);
-  const week = part("semana", l.week);
+  const now = Date.now() / 1000;
+  const session = part("sessão", l.sessionResets && l.sessionResets < now ? 0 : l.session);
+  const week = part("semana", l.weekResets && l.weekResets < now ? 0 : l.week);
   return [{ text: `${I.gauge} `, fg: t.blue, action: "usage" }, ...session, ...(session.length && week.length ? [{ text: "  " }] : []), ...week];
 }
 
