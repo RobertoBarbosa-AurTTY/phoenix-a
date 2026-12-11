@@ -203,11 +203,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   // ----------------------------------------------------------- effects
 
   const anyBusy = state.tabs.some((x) => x.busy);
+  const welcome = tab.blocks.length === 0; // the welcome mascot is animated too
   useEffect(() => {
-    if (!anyBusy) return;
-    const id = setInterval(() => setFrame((f) => (f + 1) % FRAMES.length), 120);
+    if (!anyBusy && !welcome) return;
+    const id = setInterval(() => setFrame((f) => f + 1), 120);
     return () => clearInterval(id);
-  }, [anyBusy]);
+  }, [anyBusy, welcome]);
 
   const refreshTab = useCallback((target: Tab) => {
     listConversations(target.cwd).then((list) => dispatch({ type: "set-conversations", tabId: target.id, list }));
@@ -1133,7 +1134,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const layout = useMemo(
     () => buildChat(tab, chatW, t, {
         selected: focus === "chat" ? selectedTool : undefined,
-        frame: FRAMES[frame]!,
+        frame: FRAMES[frame % FRAMES.length]!,
+        tick: frame,
         copied,
         details: state.details,
         expanded: expandedGroups,
@@ -1395,7 +1397,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
   // ----------------------------------------------------------- render
 
-  const headRows = headerRows(state, cols, t, FRAMES[frame]!);
+  const headRows = headerRows(state, cols, t, FRAMES[frame % FRAMES.length]!);
   const sideRows = !sidebarW
     ? []
     : state.sidebarMini

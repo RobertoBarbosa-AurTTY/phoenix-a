@@ -6,6 +6,7 @@ import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows
 import type { Theme } from "../theme.js";
 import type { Block, DiffInfo, Permission, Tab, ToolBlock } from "../state/types.js";
 import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
+import { MASCOT_WIDTH, mascotLines } from "./mascot.js";
 
 export interface ChatLayout {
   rows: Row[];
@@ -21,6 +22,8 @@ interface Ctx {
   cwd: string;
   selected?: string;
   frame: string;
+  /** UI frame counter, for the welcome mascot. */
+  tick?: number;
   waiting?: string;
   copied?: string;
   details: boolean;
@@ -37,6 +40,7 @@ export interface ChatOptions {
   /** Action id of the keyboard-selected row ("tool:<id>" or "group:<id>"). */
   selected?: string;
   frame: string;
+  tick?: number;
   copied?: string;
   details: boolean;
   expanded: Set<string>;
@@ -575,9 +579,7 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
   };
   return [
     blankRow(),
-    blankRow(),
-    center([{ text: "✻ claude-tui", fg: t.accent, bold: true }]),
-    blankRow(),
+    ...mascotLines(ctx.tick ?? 0).map((line) => center([{ text: line || " ".repeat(MASCOT_WIDTH), fg: t.accent }])),
     center([{ text: tab.cwd, fg: t.dim }]),
     blankRow(),
     center([{ text: "Escreva uma mensagem e tecle ⏎ para começar.", fg: t.text }]),
