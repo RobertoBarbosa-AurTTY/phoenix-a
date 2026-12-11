@@ -31,7 +31,7 @@ export function statusRow(
   tab: Tab,
   cols: number,
   t: Theme,
-  app: { defaultModel?: string; effort: string; limits?: PlanLimits },
+  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number },
 ): Row {
   const bg = t.statusBg;
   const pct = tab.contextWindow ? Math.min(1, tab.contextUsed / tab.contextWindow) : 0;
@@ -54,8 +54,11 @@ export function statusRow(
     sep,
     { text: `↑ ${compactNumber(tab.tokensIn)}  ↓ ${compactNumber(tab.tokensOut)}`, fg: t.text },
   ];
+  const saved: Seg = { text: `⇄ ≈${compactNumber(app.saved ?? 0)} poupados hoje`, fg: t.green };
+  if (app.saved) left.push(sep, saved);
   if (tab.branch) left.push(sep, { text: `${I.branch} ${tab.branch}`, fg: t.purple });
   left.push(sep, ...limitSegs(app.limits, t), { text: " " });
+  if (segsWidth(left) > cols) saved.text = `⇄ ≈${compactNumber(app.saved ?? 0)}`; // narrow terminal: short form
   const right: Seg[] = [
     { text: "^k comandos", fg: t.dim, action: "palette" },
     { text: "  " },

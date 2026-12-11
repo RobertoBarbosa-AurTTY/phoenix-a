@@ -115,6 +115,8 @@ export interface AppState {
   /** Slash commands Claude Code reported last time, so completion works before the first message. */
   commands: string[];
   limits?: import("../claude/session.js").PlanLimits;
+  /** Estimated tokens the triagem MCP kept out of Claude today. */
+  saved?: number;
   sidebarMini?: boolean;
   /** Mask secrets and personal data before anything is sent (default on). */
   redact: boolean;

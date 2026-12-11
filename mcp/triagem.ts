@@ -14,6 +14,7 @@ const HOME = Deno.env.get("HOME")!;
 const NOTAS = Deno.env.get("TRIAGEM_NOTAS") ?? join(HOME, "Obsidian Vault/Claude/Problemas");
 const CACHE = join(HOME, ".cache/triagem");
 const INDICE = join(CACHE, "indice.json");
+const USO = join(CACHE, "uso.jsonl"); // uma linha por triagem; o claude-tui soma o dia na barra de status
 const DUMP = Deno.env.get("TRIAGEM_DUMP"); // se definido, grava aqui tudo que foi enviado à NVIDIA (auditoria)
 const API = "https://integrate.api.nvidia.com/v1";
 const EMBED = Deno.env.get("TRIAGEM_EMBED") ?? "nvidia/nemotron-3.5-embed-8b";
@@ -275,12 +276,15 @@ server.registerTool(
     });
     linhas.sort((a, b) => a.peso - b.peso);
     const total = grupos.reduce((s, g) => s + g.vezes, 0);
-    return texto(
+    const saida =
       `${total} erros em ${grupos.length} grupos (${bruto.split("\n").length} linhas lidas fora do Claude) · classificado por ${via}` +
         (local ? " · consulta às notas pulada (local)" : "") + ".\n\n" +
         linhas.map((l) => l.texto).join("\n") +
-        "\n\nPara ver um grupo inteiro, peça o trecho do log; para um conhecido, leia a nota com consultar_problemas.",
-    );
+        "\n\nPara ver um grupo inteiro, peça o trecho do log; para um conhecido, leia a nota com consultar_problemas.";
+    await Deno.mkdir(CACHE, { recursive: true });
+    await Deno.writeTextFile(USO, JSON.stringify({ em: new Date().toISOString(), via, lidos: bruto.length, devolvidos: saida.length }) + "\n", { append: true })
+      .catch((e) => console.error(e));
+    return texto(saida);
   },
 );
 

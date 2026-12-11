@@ -35,7 +35,8 @@ export type Action =
   | { type: "set-default-model"; model?: string }
   | { type: "toggle-details" }
   | { type: "set-commands"; commands: string[] }
-  | { type: "set-limits"; limits: PlanLimits };
+  | { type: "set-limits"; limits: PlanLimits }
+  | { type: "set-saved"; saved: number };
 
 /** Facts gathered outside the reducer (file reads) for a session event. */
 export interface SessionExtra {
@@ -100,6 +101,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, commands: action.commands };
     case "set-limits":
       return { ...state, limits: action.limits };
+    case "set-saved":
+      return { ...state, saved: action.saved };
   }
   return {
     ...state,

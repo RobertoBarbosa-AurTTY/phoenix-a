@@ -113,6 +113,19 @@ export const CONCISE_PROMPT = [
 const configDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "claude-tui");
 const configFile = join(configDir, "config.json");
 
+/** Tokens the triagem MCP kept out of Claude today: (log read − summary returned) / 4, an estimate. */
+export async function savedToday(): Promise<number> {
+  const today = new Date().toDateString();
+  const text = await readFile(join(homedir(), ".cache/triagem/uso.jsonl"), "utf8").catch(() => "");
+  let chars = 0;
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    const u = JSON.parse(line) as { em: string; lidos: number; devolvidos: number };
+    if (new Date(u.em).toDateString() === today) chars += Math.max(0, u.lidos - u.devolvidos);
+  }
+  return Math.round(chars / 4);
+}
+
 export async function loadConfig(): Promise<Config> {
   try {
     return JSON.parse(await readFile(configFile, "utf8"));

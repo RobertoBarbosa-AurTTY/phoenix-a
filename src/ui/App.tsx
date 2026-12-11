@@ -17,6 +17,7 @@ import {
   CONCISE_PROMPT,
   runShell,
   saveConfig,
+  savedToday,
 } from "../lib/system.js";
 import { type Action, newTab, reducer, type SessionExtra } from "../state/reducer.js";
 import type { AppState, Block, Tab, ToolBlock } from "../state/types.js";
@@ -219,6 +220,10 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   }, []);
 
   useEffect(() => {
+    savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
+  }, []);
+
+  useEffect(() => {
     for (const x of stateRef.current.tabs) refreshTab(x);
     const all = sessions.current;
     return () => {
@@ -308,6 +313,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     if (event.type === "tool-result" && !event.isError) {
       const tool = current.blocks.find((b): b is ToolBlock => b.kind === "tool" && b.id === event.toolUseId);
       if (tool?.snapshot) extra.after = { [tool.id]: readOrNull(tool.snapshot.path) };
+      if (tool?.name.startsWith("mcp__triagem__")) savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
     }
     dispatch({ type: "session", tabId, event, extra });
     if (event.type === "limits") {
@@ -1521,7 +1527,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     action: r.action,
   }));
   const inputFinal: Row[] = inputBox.map((r) => ({ segs: [{ text: " ", bg: t.bg }, ...withBg(r)], bg: t.bg, action: r.action }));
-  const statusFinal = [statusRow(tab, cols, t, { defaultModel: state.defaultModel, effort: state.effort, limits: state.limits })];
+  const statusFinal = [statusRow(tab, cols, t, { defaultModel: state.defaultModel, effort: state.effort, limits: state.limits, saved: state.saved })];
 
   // Hit map for the mouse: same geometry as the JSX below.
   const hits: Hit[] = [];
