@@ -35,6 +35,13 @@ const RULES: Rule[] = [
   { re: /(?:\+55\s?)?\(\d{2}\)\s?9?\d{4}-?\d{4}\b|\+55\s?\d{2}\s?9?\d{4}-?\d{4}\b/g, to: "‹TELEFONE›" },
 ];
 
+/** Values typed in the /segredo popup: kept only in memory and masked wherever they show up. */
+const secrets = new Map<string, string>();
+
+export function addSecret(name: string, value: string): void {
+  secrets.set(value, name);
+}
+
 const envCache = new Map<string, { stamp: string; values: [string, string][] }>();
 
 /** Values from the project's .env files, longest first, so they can be masked wherever they show up. */
@@ -82,6 +89,12 @@ function safeMtime(p: string): number {
 export function redact(text: string, cwd: string): Redaction {
   let out = text;
   let count = 0;
+  for (const [value, name] of secrets) {
+    if (!out.includes(value)) continue;
+    const parts = out.split(value);
+    count += parts.length - 1;
+    out = parts.join(`‹SEGREDO:${name}›`);
+  }
   for (const [value, name] of envValues(cwd)) {
     if (!out.includes(value)) continue;
     const parts = out.split(value);

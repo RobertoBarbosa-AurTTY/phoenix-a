@@ -25,7 +25,7 @@ import { type Row, type Seg, blankRow, fit, width as textWidth } from "../text/s
 import { themeByName, themes } from "../theme.js";
 import { copyToClipboard } from "../lib/clipboard.js";
 import { notify } from "../lib/notify.js";
-import { redact } from "../lib/redact.js";
+import { addSecret, redact } from "../lib/redact.js";
 import { LogStream, dockerContainers } from "../lib/logs.js";
 import { findRefs, readLines, shortPath } from "../lib/sourceRefs.js";
 import { type LogsView, logsRows, shownLines } from "../view/logsRows.js";
@@ -56,7 +56,7 @@ type Overlay =
   | { kind: "palette"; query: string; index: number }
   | { kind: "help" }
   | { kind: "source"; path: string; line: number }
-  | { kind: "prompt"; purpose: "new-tab" | "model"; title: string; editor: ed.Editor; error?: string };
+  | { kind: "prompt"; purpose: "new-tab" | "model" | "secret"; title: string; editor: ed.Editor; error?: string; name?: string };
 
 interface Command {
   name: string;
@@ -70,6 +70,7 @@ const LOCAL_COMMANDS: Command[] = [
   { name: "chat", description: "modo CHAT: só conversa, sem ferramentas" },
   { name: "agente", description: "modo AGENTE: lê, edita e roda comandos" },
   { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet)" },
+  { name: "segredo", description: "informa uma senha/token num popup, sem passar pelo chat (ex.: /segredo DB_SENHA)" },
   { name: "esforco", description: "nível de raciocínio: low (econômico), medium, high" },
   { name: "detalhes", description: "mostra/recolhe as etapas de processamento" },
   { name: "tema", description: "troca o tema de cores" },
@@ -497,6 +498,20 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     notice(model ? `modelo: ${model} (vale a partir da próxima mensagem)` : "modelo padrão do Claude Code restaurado");
   };
 
+  /** The value only goes into the environment of the claude process; the chat gets the variable name. */
+  const setSecret = (name: string, value: string) => {
+    if (!value) return;
+    process.env[name] = value;
+    addSecret(name, value);
+    restartIdleSessions();
+    dispatch({
+      type: "add-context",
+      tabId: tab.id,
+      text: `[O usuário informou um segredo na variável de ambiente $${name}. Use $${name} nos comandos, sem imprimir, ler ou exibir o valor.]`,
+    });
+    notice(`${I.shield} $${name} disponível para o Claude, sem o valor passar pelo chat`);
+  };
+
   const EFFORTS = ["low", "medium", "high"];
   const setEffort = (effort: string) => {
     if (!EFFORTS.includes(effort)) return notice("use: /esforco low | medium | high", "error");
@@ -917,6 +932,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         if (arg) setModel(arg);
         else setOverlay({ kind: "prompt", purpose: "model", title: "Modelo (ex.: opus, sonnet, haiku; vazio = padrão)", editor: ed.emptyEditor });
         return true;
+      case "segredo":
+      case "secret":
+        if (tab.busy) notice("espere a resposta terminar antes de informar o segredo");
+        else if (!/^[A-Za-z_]\w*$/.test(arg)) notice("uso: /segredo NOME (letras, números e _)", "error");
+        else setOverlay({ kind: "prompt", purpose: "secret", name: arg, title: `Valor de $${arg} (não passa pelo chat)`, editor: ed.emptyEditor });
+        return true;
       case "tema":
         cycleTheme();
         return true;
@@ -1239,6 +1260,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         if (overlay.purpose === "new-tab") {
           const err = addTab(e.value);
           if (err) return setOverlay({ ...overlay, error: err });
+        } else if (overlay.purpose === "secret") {
+          setSecret(overlay.name!, e.value);
         } else {
           setModel(e.value.trim() || undefined);
         }
@@ -1487,10 +1510,10 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       const body: Row[] = [
         { segs: [{ text: o.title, fg: t.text }] },
         blankRow(),
-        ...inputRows({ editor: o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
+        ...inputRows({ editor: o.purpose === "secret" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
       ];
       if (o.error) body.push({ segs: [{ text: o.error, fg: t.red }] });
-      return boxRows(o.purpose === "new-tab" ? "nova aba" : "modelo", body, chatOuterW, t, boxW);
+      return boxRows(o.purpose === "new-tab" ? "nova aba" : o.purpose === "secret" ? "segredo" : "modelo", body, chatOuterW, t, boxW);
     }
     const keys: [string, string][] = [
       ["⏎", "enviar"],
