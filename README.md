@@ -179,6 +179,8 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   fold into one line (`▸ 4 ações · Read ×3 · Edit ✓ 41s`); the diff of a pending edit always shows.
 - **Mouse everywhere:** wheel scrolling, tabs, conversations, tool calls, permission keys,
   suggestions, palette items, buttons, the status bar and log lines.
+- **Select to copy:** drag over the chat to highlight text; releasing the button copies it.
+  It works while Claude is answering, and bubble borders are left out.
 - **Usage in the status bar:** context and token counters update on every API call, so they move
   during long agent turns. Plan usage (session and week) comes from Claude Code's rate-limit events
   at no extra cost, which arrive once per answer; click it for the full `/usage`.
@@ -305,7 +307,6 @@ sidebar, open tabs, model, effort, filter, last plan usage and the known slash c
 |---------|-----|
 | Panels and bubbles are navy blue | the terminal does not announce truecolor, so the theme falls back to 256 colours. Windows Terminal supports it but does not set the variable: `export COLORTERM=truecolor` (for example in the wrapper or your shell profile) |
 | Icons are tiny or squeezed | use the regular Nerd Font variant (e.g. `JetBrainsMono Nerd Font`), not the *Mono* one (`JetBrainsMono NF`), which shrinks each icon to one cell |
-| Mouse selection does not work | the app captures the mouse for its clicks; hold `shift` while dragging to use the terminal's own selection |
 | A strip on the right is not filled | that is the terminal's padding and scrollbar; in Windows Terminal set `"padding": "0"` and `"scrollbarState": "hidden"` on the profile |
 
 ## How it works

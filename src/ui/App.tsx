@@ -33,6 +33,7 @@ import { highlight } from "../text/highlight.js";
 import { type MouseEvent, term } from "../lib/terminal.js";
 import { copyStore } from "../text/markdown.js";
 import { buildChat } from "../view/chatRows.js";
+import { type Point, type Selection, highlightSegs, selectedCols, selectionText } from "../view/selection.js";
 import { type CodeEdit, codeBlockAt, langOf, replaceCodeBlock } from "../view/codeEdit.js";
 import type { DiffInfo } from "../state/types.js";
 import {
@@ -171,6 +172,9 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const [scroll, setScroll] = useState(0);
   const [frame, setFrame] = useState(0);
   const [copied, setCopied] = useState<string | undefined>(undefined);
+  /** Text selected by dragging in the chat; the anchor is where the button went down. */
+  const [selection, setSelection] = useState<Selection | undefined>(undefined);
+  const selAnchor = useRef<Point | undefined>(undefined);
   const [attachments, setAttachments] = useState<Record<string, ImageAttachment[]>>({});
   const logsRef = useRef<LogStream | undefined>(undefined);
   const [, setLogsTick] = useState(0);
@@ -1435,12 +1439,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       : buildSidebar(tab, { focused: focus === "sidebar", cursor: sidebarCursor, search, confirmDelete }, sidebarW, middleH, t);
 
   let visible: Row[];
+  // Layout row shown at the top of the chat pane (screen row 3).
+  const chatStart = Math.max(0, layout.rows.length - chatH - clampedScroll);
   if (overlay) {
     visible = [blankRow(), blankRow(), ...overlayRows(overlay)];
   } else {
-    const total = layout.rows.length;
-    const start = Math.max(0, total - chatH - clampedScroll);
-    visible = layout.rows.slice(start, start + chatH);
+    visible = layout.rows.slice(chatStart, chatStart + chatH);
     if (clampedScroll > 0 && visible.length === chatH) {
       visible[visible.length - 1] = {
         segs: [{ text: `↓ ${clampedScroll} linhas abaixo · clique, End ou esc volta ao fim`, fg: t.accent, bold: true }],
@@ -1448,11 +1452,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       };
     }
   }
-  const chatRows: Row[] = [blankRow(), ...visible].map((r) => ({
-    segs: [{ text: "  " }, ...fit(withBg(r), chatW, r.bg), { text: "  " }],
-    bg: t.bg,
-    action: r.action,
-  }));
+  const chatRowSegs = (r: Row): Seg[] => [{ text: "  " }, ...fit(withBg(r), chatW, r.bg), { text: "  " }];
+  const chatRows: Row[] = [blankRow(), ...visible].map((r, i) => {
+    const cols = selection && !overlay && i > 0 ? selectedCols(selection, chatStart + i - 1) : undefined;
+    const segs = chatRowSegs(r);
+    return { segs: cols ? highlightSegs(segs, cols[0], cols[1], t.selected, t.white) : segs, bg: t.bg, action: r.action };
+  });
 
   const logsFinal: Row[] = logsRef.current
     ? logsRows(logsRef.current, { ...logsView, focused: focus === "logs" }, chatW, logsH, tab.cwd, t).map((r) => ({
@@ -1567,6 +1572,23 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   hitsRef.current = hits;
 
   mouseRef.current = (e: MouseEvent) => {
+    // Dragging in the chat selects text; releasing copies it.
+    const chatPoint = (): Point => ({
+      row: chatStart + Math.max(0, Math.min(chatH - 1, e.y - 3)),
+      col: Math.max(0, Math.min(chatOuterW - 1, e.x - chatX)),
+    });
+    if (e.kind === "drag" && selAnchor.current) return setSelection({ a: selAnchor.current, b: chatPoint() });
+    if (e.kind === "release" && selAnchor.current) {
+      selAnchor.current = undefined;
+      const text = selection ? selectionText(selection, (row) => layout.rows[row] && chatRowSegs(layout.rows[row]!)) : "";
+      if (text) copyToClipboard(text).then(() => notice(`${I.copy} copiado: ${text.split("\n").length} linha(s)`));
+      return;
+    }
+    if (e.kind === "press" && e.button === 0) {
+      const inChat = !overlay && e.y >= 3 && e.y < 3 + chatH && e.x >= chatX && e.x < chatX + chatOuterW;
+      selAnchor.current = inChat ? chatPoint() : undefined;
+      if (selection) setSelection(undefined);
+    }
     if (e.kind === "wheel-up" || e.kind === "wheel-down") {
       const dir = e.kind === "wheel-up" ? -1 : 1;
       if (overlay?.kind === "palette") {
