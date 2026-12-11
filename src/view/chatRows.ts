@@ -1,7 +1,7 @@
 import { isAbsolute, relative } from "node:path";
 import { I } from "../ui/icons.js";
 import { linkify } from "../lib/sourceRefs.js";
-import { copyStore, markdownRows } from "../text/markdown.js";
+import { codeBlockRows, copyStore, markdownRows } from "../text/markdown.js";
 import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows, wrapSegs } from "../text/segments.js";
 import type { Theme } from "../theme.js";
 import type { Block, DiffInfo, Permission, Tab, ToolBlock } from "../state/types.js";
@@ -112,6 +112,13 @@ function hhmm(ms: number | undefined): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Copy button for a command box (Bash tool or `!` shell). */
+function copyCommand(id: string, command: string, ctx: Ctx): Seg[] {
+  const action = `copy:cmd:${id}`;
+  copyStore.set(action, command);
+  return [copyButton(action, ctx), { text: " " }];
+}
+
 function copyButton(action: string, ctx: Ctx): Seg {
   const done = ctx.copied === action;
   return { text: done ? `${I.check} copiado` : `${I.copy} copiar`, fg: done ? ctx.t.green : ctx.t.dim, action };
@@ -136,11 +143,66 @@ function withBg(r: Row, bg: string): Seg[] {
   return r.segs.map((s) => (s.bg ? s : { ...s, bg }));
 }
 
+/** A line that looks like a log or stack trace. */
+const LOG_LINE =
+  /^\s*(at\s+\S.*[(:]|\w*(Error|Exception)\b:?|Traceback|File ".+", line \d+|\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}|\[?(ERROR|WARN|WARNING|INFO|DEBUG|FATAL)\b)/;
+/** "motivo do bug Error: …": where the log starts in the middle of a line. */
+const LOG_START = /\b\w*(Error|Exception):/;
+
+/** Splits a user message into prose and code: ``` fences, and runs of 2+ log lines. */
+function userParts(text: string): { code?: string; lines: string[] }[] {
+  const parts: { code?: string; lines: string[] }[] = [];
+  const push = (lines: string[], code?: string) => {
+    const last = parts[parts.length - 1];
+    if (last && code === undefined && last.code === undefined) last.lines.push(...lines);
+    else parts.push({ code, lines });
+  };
+  const src = text.split("\n");
+  let i = 0;
+  while (i < src.length) {
+    const line = src[i]!;
+    const fence = line.match(/^\s*(```|~~~)\s*([\w+-]*)/);
+    if (fence) {
+      const code: string[] = [];
+      i++;
+      while (i < src.length && !src[i]!.trimStart().startsWith(fence[1]!)) code.push(src[i++]!);
+      i++;
+      push(code, fence[2] || "código");
+      continue;
+    }
+    const start = LOG_LINE.test(line) ? 0 : (line.match(LOG_START)?.index ?? -1);
+    let end = i + 1;
+    while (end < src.length && LOG_LINE.test(src[end]!)) end++;
+    if (start >= 0 && end - i >= 2) {
+      if (start > 0) push([line.slice(0, start).trim()]);
+      push([line.slice(start).trim(), ...src.slice(i + 1, end).map((l) => l.trim())], "shell");
+      i = end;
+      continue;
+    }
+    push([line]);
+    i++;
+  }
+  return parts;
+}
+
 function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
   const { t, cols } = ctx;
   const maxInner = Math.max(8, Math.min(Math.floor(cols * 0.72), 96) - PAD * 2);
   const text = sanitize(b.text).replace(/\s+$/, "");
-  const lines = text ? wrapSegs([{ text, fg: t.white }], maxInner) : [];
+  const lines: Seg[][] = [];
+  if (text)
+    userParts(text).forEach((p, n) => {
+      if (lines.length) lines.push([]);
+      if (p.code === undefined) {
+        const prose = p.lines.join("\n").trim();
+        if (prose) lines.push(...wrapSegs([{ text: prose, fg: t.white }], maxInner));
+        else if (lines.length) lines.pop();
+        return;
+      }
+      const action = `copy:umsg:${b.id}:${n}`;
+      copyStore.set(action, p.lines.join("\n"));
+      lines.push(...codeBlockRows(p.lines, p.code, maxInner, t, action, ctx.copied === action).map((r) => fit(withBg(r, r.bg ?? t.codeBg), maxInner, r.bg ?? t.codeBg)));
+    });
   const pictures: Seg[][] = [];
   for (const img of b.images ?? []) {
     if (pictures.length) pictures.push([]);
@@ -151,11 +213,7 @@ function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
   const body = [...pictures, ...lines];
   const inner = Math.max(4, ...body.map(segsWidth));
   const w = inner + PAD * 2;
-  const action = `copy:msg:${b.id}`;
-  copyStore.set(action, b.text);
   const meta: Seg[] = [
-    copyButton(action, ctx),
-    { text: "   " },
     { text: "você", fg: t.blue, bold: true },
     ...(b.at ? [{ text: ` · ${hhmm(b.at)}`, fg: t.dim }] : []),
     { text: " " },
@@ -207,7 +265,6 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number): Row[] {
   }
   if (content.length === 0) content.push({ segs: [{ text: `${ctx.frame} pensando…`, fg: t.dim }] });
 
-  const texts = blocks.filter((b): b is Extract<Block, { kind: "text" }> => b.kind === "text").map((b) => b.text);
   const first = blocks[0]!;
   const at = blocks.map((b) => (b.kind === "text" ? b.at : b.kind === "tool" && b.startedAt ? b.startedAt : undefined)).find(Boolean);
   const left: Seg[] = [
@@ -225,11 +282,6 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number): Row[] {
         { text: `${I.undo} desfazer${files > 1 ? ` (${files} arquivos)` : ""}`, fg: t.yellow, action: `undo:${first.id}` },
         { text: "   " },
       );
-  }
-  if (texts.length) {
-    const action = `copy:turn:${first.id}`;
-    copyStore.set(action, texts.join("\n\n"));
-    right.push(copyButton(action, ctx), { text: " " });
   }
   const gap = Math.max(1, w - segsWidth(left) - segsWidth(right));
   return [{ segs: [...left, { text: " ".repeat(gap) }, ...right] }, ...bubble(content, w, t.bubbleClaude, 0)];
@@ -292,7 +344,8 @@ function statusText(tab: Tab): string | undefined {
 
 function blockRows(block: Block, ctx: Ctx): Row[] {
   const animated = block.kind === "tool" && block.status === "running";
-  const copied = block.kind === "text" && ctx.copied?.startsWith(`copy:${block.id}:`) ? ctx.copied : "";
+  const copied =
+    (block.kind === "text" && ctx.copied?.startsWith(`copy:${block.id}:`)) || ctx.copied === `copy:cmd:${block.id}` ? ctx.copied! : "";
   const key = `${ctx.cols}|${ctx.t.name}|${ctx.t.text}|${ctx.selected === `tool:${block.id}`}|${animated ? ctx.frame : ""}|${ctx.waiting === block.id}|${copied}`;
   if (editsBlock(block, ctx)) return renderBlock(block, ctx);
   const hit = cache.get(block);
@@ -345,6 +398,7 @@ function renderBlock(block: Block, ctx: Ctx): Row[] {
             { text: " ! ", fg: t.yellow, bold: true },
             { text: block.command, fg: t.text },
             ...rightMeta(block.exitCode === 0 ? I.check : `${I.error} ${block.exitCode}`, block.exitCode === 0 ? t.green : t.red),
+            ...copyCommand(block.id, block.command, ctx),
           ],
           bg: t.toolBg,
         },
@@ -372,6 +426,7 @@ function toolRows(b: ToolBlock, ctx: Ctx): Row[] {
       { text: "  " },
       { text: toolSummary(b, ctx.cwd), fg: t.text },
       ...toolMeta(b, ctx),
+      ...(b.name === "Bash" && typeof b.input.command === "string" ? copyCommand(b.id, b.input.command, ctx) : []),
     ],
     bg,
   };

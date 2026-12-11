@@ -175,7 +175,8 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
 - **Sidebar** with the directory's conversations (resumable and searchable), files in context, MCP
   servers and Claude's task list. `«` minimizes it to an icon strip, where a plug turns green when
   every MCP server is connected or red when one failed; `^b` hides it.
-- **Bubbles:** yours on the right, Claude's on the left, with times and copy buttons. Tool calls
+- **Bubbles:** yours on the right, Claude's on the left, with times. Code blocks and commands
+  (Bash calls and `!` shell lines) have a copy button; for any other text, drag to select. Tool calls
   fold into one line (`▸ 4 ações · Read ×3 · Edit ✓ 41s`); the diff of a pending edit always shows.
 - **Mouse everywhere:** wheel scrolling, tabs, conversations, tool calls, permission keys,
   suggestions, palette items, buttons, the status bar and log lines.

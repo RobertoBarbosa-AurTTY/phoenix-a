@@ -158,7 +158,7 @@ export function markdownRows(source: string, cols: number, t: Theme, opts: Markd
   return rows;
 }
 
-function codeBlockRows(
+export function codeBlockRows(
   code: string[],
   lang: string,
   cols: number,
