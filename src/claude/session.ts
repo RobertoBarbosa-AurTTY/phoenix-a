@@ -26,6 +26,7 @@ export type SessionEvent =
   | { type: "init"; sessionId: string; model: string; mcpServers: McpServer[]; slashCommands: string[] }
   | { type: "thinking" }
   | { type: "message-start"; contextTokens: number }
+  | { type: "usage"; usage: Usage }
   | { type: "text-start"; key: string }
   | { type: "text-delta"; key: string; text: string }
   | { type: "tool-start"; id: string; name: string }
@@ -300,6 +301,10 @@ export class ClaudeSession {
         }
         return;
       }
+      // Usage of each API call, so the token counters move during long agent turns.
+      case "message_delta":
+        if (ev.usage) this.emit({ type: "usage", usage: ev.usage });
+        return;
       case "content_block_delta":
         if (ev.delta?.type === "text_delta") {
           this.emit({ type: "text-delta", key: `${this.messageId}:${ev.index}`, text: ev.delta.text });

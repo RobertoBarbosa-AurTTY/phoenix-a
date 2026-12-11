@@ -314,8 +314,19 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
           description: e.description,
         },
       };
-    case "result": {
+    case "usage": {
       const u = e.usage;
+      return {
+        ...tab,
+        tokensIn:
+          tab.tokensIn +
+          (u.input_tokens ?? 0) +
+          (u.cache_read_input_tokens ?? 0) +
+          (u.cache_creation_input_tokens ?? 0),
+        tokensOut: tab.tokensOut + (u.output_tokens ?? 0),
+      };
+    }
+    case "result": {
       const blocks =
         e.isError && e.text
           ? [...tab.blocks, { kind: "notice" as const, id: nextId(), text: e.text, tone: "error" as const }]
@@ -327,12 +338,6 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
         thinking: false,
         permission: undefined,
         sessionId: e.sessionId || tab.sessionId,
-        tokensIn:
-          tab.tokensIn +
-          (u.input_tokens ?? 0) +
-          (u.cache_read_input_tokens ?? 0) +
-          (u.cache_creation_input_tokens ?? 0),
-        tokensOut: tab.tokensOut + (u.output_tokens ?? 0),
         contextWindow: e.contextWindow ?? tab.contextWindow,
       };
     }
