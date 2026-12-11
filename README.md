@@ -146,6 +146,11 @@ On by default; `/filtro` turns it off.
   pairs, values from the project's `.env` files, CPF, CNPJ, e-mail and phone numbers.
 - Claude Code is started with `Read(.env*)` denied, so Claude does not read secrets files.
 - A notice shows how many items were masked.
+- **Secrets Claude needs to use:** `/segredo NAME` opens a popup with masked input. The value goes
+  only into the environment of the `claude` process, in memory and never on disk, and Claude is told
+  to use `$NAME` without printing it. If the value later shows up in a message, it is masked as
+  `‹SEGREDO:NAME›`. Output of commands Claude runs is not filtered, so `echo $NAME` would still
+  reveal it. The value is gone when the app closes.
 
 ### Rich answers and screenshots
 
@@ -174,13 +179,15 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   fold into one line (`▸ 4 ações · Read ×3 · Edit ✓ 41s`); the diff of a pending edit always shows.
 - **Mouse everywhere:** wheel scrolling, tabs, conversations, tool calls, permission keys,
   suggestions, palette items, buttons, the status bar and log lines.
-- **Plan usage** (session and week) in the status bar, from Claude Code's rate-limit events at no
-  extra cost; click it for the full `/usage`.
+- **Usage in the status bar:** context and token counters update on every API call, so they move
+  during long agent turns. Plan usage (session and week) comes from Claude Code's rate-limit events
+  at no extra cost, which arrive once per answer; click it for the full `/usage`.
 - **Notifications** when Claude finishes or asks for permission while the window is unfocused or
   the tab is in the background: `notify-send`, the X urgency hint (shown by tiling WMs such as
   bspwm) and a `●` on the tab.
 - **Input:** multi-line with `shift+enter`, history, `@file` and `/command` completion (`/us` +
-  Enter runs `/usage`), `!command` to attach a shell command's output, and a queue while Claude works.
+  Enter runs `/usage`), `!command` to attach a shell command's output. Messages sent while Claude works wait in a queue,
+  shown greyed out at the end of the chat, and go out when the answer ends or the session stops.
 - **Agent and chat modes** (`shift+tab`); chat mode disables tools.
 - **Themes** (`ctrl+t`): onyx, tokyo, gruvbox. The terminal background follows the theme while the
   app runs (OSC 11) and is restored on exit.
@@ -268,6 +275,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/nova` | new conversation |
 | `/logs <container or command>` | open the logs panel |
 | `/filtro [on\|off]` | secrets and personal data filter |
+| `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
 | `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |
 | `/esforco low\|medium\|high` | reasoning effort |
 | `/detalhes` | show or fold tool steps |
@@ -297,6 +305,7 @@ sidebar, open tabs, model, effort, filter, last plan usage and the known slash c
 |---------|-----|
 | Panels and bubbles are navy blue | the terminal does not announce truecolor, so the theme falls back to 256 colours. Windows Terminal supports it but does not set the variable: `export COLORTERM=truecolor` (for example in the wrapper or your shell profile) |
 | Icons are tiny or squeezed | use the regular Nerd Font variant (e.g. `JetBrainsMono Nerd Font`), not the *Mono* one (`JetBrainsMono NF`), which shrinks each icon to one cell |
+| Mouse selection does not work | the app captures the mouse for its clicks; hold `shift` while dragging to use the terminal's own selection |
 | A strip on the right is not filled | that is the terminal's padding and scrollbar; in Windows Terminal set `"padding": "0"` and `"scrollbarState": "hidden"` on the profile |
 
 ## How it works
