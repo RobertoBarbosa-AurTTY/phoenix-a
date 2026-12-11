@@ -289,3 +289,7 @@ claude-tui starts one `claude -p --input-format stream-json --output-format stre
 | `mcp/triagem.ts` | optional MCP server for log triage with free models (Deno) |
 
 `docs/mockup.png` is the first sketch of the idea.
+
+## License
+
+[MIT](LICENSE)

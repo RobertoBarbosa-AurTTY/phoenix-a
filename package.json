@@ -2,6 +2,7 @@
   "name": "claude-tui",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "bun run src/main.tsx",
