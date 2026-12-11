@@ -7,6 +7,8 @@ It is built with TypeScript and [Ink](https://github.com/vadimdemedes/ink) and d
 Code CLI (`claude -p` with stream-json). It uses your existing Claude Code login, tools, MCP
 servers and session history; there is no separate API key. The interface text is in Portuguese.
 
+> Unofficial community project, not affiliated with or endorsed by Anthropic.
+
 ![Claude asks before editing; the diff is in its bubble](docs/screenshots/01-permissao.png)
 
 ## Contents
@@ -14,6 +16,7 @@ servers and session history; there is no separate API key. The interface text is
 - [Run](#run)
 - [Highlights](#highlights)
 - [Everything else](#everything-else)
+- [Log triage MCP (optional)](#log-triage-mcp-optional)
 - [Keys](#keys)
 - [Commands](#commands)
 - [Configuration](#configuration)
@@ -116,19 +119,22 @@ Claude Code's `/usage` report is drawn as cards with bars.
 
 `ctrl+v` with an image in the clipboard attaches it to the message, and a thumbnail shows in your
 bubble. Large images are re-encoded to stay under the API limit. To remove an attachment, press `⌫`
-in an empty input or click `✕`. The screenshot below also shows the minimized sidebar.
+in an empty input or click `✕`.
 
-![Pasted screenshot with the sidebar minimized](docs/screenshots/07-imagem.png)
+![Pasted screenshot in the user bubble](docs/screenshots/07-imagem.png)
 
 ## Everything else
 
 **Layout and navigation**
+- **Welcome screen** with a small animated mascot: it breathes, blinks and waves while the chat
+  is empty, and the timer stops as soon as the conversation starts.
 - **Tabs per project directory**, restored on the next start: `alt+1…9`, `/aba <dir>`, or the `+`
   in the header.
 - **Sidebar:**
   - the directory's conversations, resumable and searchable;
   - files in context, MCP servers and Claude's task list;
-  - `«` minimizes it to an icon strip and `^b` hides it;
+  - `«` minimizes it to an icon strip (expand, new conversation, search, conversations, and a plug
+    that turns green when every MCP server is connected or red when one failed) and `^b` hides it;
   - the red trash icon on a conversation asks for confirmation, then moves it to the trash.
 - **Bubbles:** yours on the right, Claude's on the left, with times and copy buttons. Tool calls
   fold into one line (`▸ 4 ações · Read ×3 · Edit ✓ 41s`), so only the answer shows; the diff of a
@@ -158,6 +164,48 @@ in an empty input or click `✕`. The screenshot below also shows the minimized 
 **Look**
 - **Themes** (`ctrl+t`): onyx, tokyo, gruvbox. The terminal background follows the theme while the
   app runs (OSC 11) and is restored on exit.
+
+![Welcome screen with the minimized sidebar](docs/screenshots/08-boas-vindas.png)
+
+![The mascot](docs/screenshots/mascote.gif)
+
+## Log triage MCP (optional)
+
+Reading a big log just to find out which errors are in it costs a lot of Claude tokens. `mcp/triagem.ts`
+is an MCP server that does that groundwork outside Claude, with free NVIDIA API models, so Claude
+only investigates what is new:
+
+- **`triar_log`** (`log` or `arquivo`, optional `projeto` and `local`): groups the errors by
+  signature locally, has `nvidia/nemotron-3.5-bolt-e4b` rate severity and noise, and says which
+  groups already have a note in your problems folder. 700 log lines become a list of a few groups.
+- **`consultar_problemas`** (`erro`): semantic search over your Markdown problem notes with
+  `nvidia/nemotron-3.5-embed-8b`, returning the cause and fix of the closest ones. The index is
+  cached in `~/.cache/triagem/` and only changed notes are embedded again.
+- **Fallback and local mode:** if NVIDIA fails, classification falls back to a local Ollama model
+  (`qwen3:4b-instruct`, which fits a 6 GB GPU). With `local: true` nothing leaves the machine and
+  the note lookup is skipped.
+- **Masking:** everything is masked before it leaves the machine, with the same filter as the chat
+  plus IPs, API keys, `*_PASSWORD=` values, unformatted CPF/CNPJ, NF-e keys and home paths. Add your
+  own terms (company names, internal domains, people), one regex per line, to
+  `~/.config/triagem/mascarar.txt`. Set `TRIAGEM_DUMP=/path/file.jsonl` to audit exactly what was sent.
+
+Setup (needs [Deno](https://deno.com) and a free key from [build.nvidia.com](https://build.nvidia.com)):
+
+```sh
+mkdir -p ~/.config/triagem && (umask 077; echo "NVIDIA_API_KEY=nvapi-..." > ~/.config/triagem/env)
+claude mcp add -s user triagem -- deno run -q --no-lock --node-modules-dir=none \
+  --allow-read --allow-write=$HOME/.cache/triagem --allow-env \
+  --allow-net=integrate.api.nvidia.com,localhost:11434 "$PWD/mcp/triagem.ts"
+```
+
+| Variable | Default |
+|----------|---------|
+| `TRIAGEM_NOTAS` | `~/Obsidian Vault/Claude/Problemas` (folder of `.md` problem notes) |
+| `TRIAGEM_MODELO` / `TRIAGEM_EMBED` | `nvidia/nemotron-3.5-bolt-e4b` / `nvidia/nemotron-3.5-embed-8b` |
+| `TRIAGEM_LOCAL_URL` / `TRIAGEM_LOCAL_MODELO` | `http://localhost:11434/v1` / `qwen3:4b-instruct` |
+
+To make Claude use it, add to your `CLAUDE.md`: *before reading a big log, use `triagem.triar_log`;
+before investigating an error, use `triagem.consultar_problemas`.*
 
 ## Keys
 
@@ -235,7 +283,9 @@ claude-tui starts one `claude -p --input-format stream-json --output-format stre
 | `src/view/chatRows.ts` | chat blocks → terminal rows (bubbles, tools, diffs, permission) |
 | `src/view/codeEdit.ts` | the inline code editor |
 | `src/view/logsRows.ts` | the logs panel |
+| `src/view/mascot.ts` | the animated welcome mascot |
 | `src/lib/` | terminal and mouse, clipboard, images, notifications, logs, secret masking, code links |
 | `src/ui/` | Ink components, input editor, header, sidebar, status bar, icons |
+| `mcp/triagem.ts` | optional MCP server for log triage with free models (Deno) |
 
 `docs/mockup.png` is the first sketch of the idea.
