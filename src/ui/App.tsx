@@ -330,6 +330,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     }
     if (event.type === "exit" && sessions.current.get(tabId) === session && !session.running) {
       sessions.current.delete(tabId);
+      setTimeout(() => flushQueue(tabId), 0);
     }
   }, []);
 

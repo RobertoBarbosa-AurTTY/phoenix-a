@@ -73,6 +73,9 @@ export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): Cha
       ],
     });
   }
+  tab.queue.forEach((q, i) => {
+    rows.push(blankRow(), ...userBubble({ kind: "user", id: `queued-${i}`, text: `${q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})` }, { ...ctx, t: dimTheme(t) }));
+  });
   let cursorRow: number | undefined;
   const ce = o.codeEdit;
   const curLine = ce ? ce.editor.value.slice(0, ce.editor.cursor).split("\n").length - 1 : -1;
