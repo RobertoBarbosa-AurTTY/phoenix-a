@@ -12,21 +12,32 @@ export interface SidebarView {
   confirmDelete?: number;
 }
 
-export const MINI_WIDTH = 4;
+export const MINI_WIDTH = 6;
 
 /** The minimized sidebar: a thin strip of icons. */
 export function buildMiniSidebar(tab: Tab, height: number, t: Theme): Row[] {
-  const icon = (text: string, fg: string, action: string): Row => ({ segs: [{ text: ` ${text} `, fg, action }], action });
+  // Two spaces each side: Nerd Font icons draw wider than one cell, so they need room to breathe.
+  const icon = (text: string, fg: string, action: string): Row => ({ segs: [{ text: `  ${text}  `, fg, action }], action });
+  const gap = (): Row => ({ segs: [], action: "sidebar-expand" });
+  const sep = (): Row => ({ segs: [{ text: " ──── ", fg: t.line }], action: "sidebar-expand" });
+  const mcpFailed = tab.mcp.some((s) => s.status === "failed");
+  const mcpOk = tab.mcp.length > 0 && tab.mcp.every((s) => s.status === "connected");
   const rows: Row[] = [
-    blankRow(),
+    gap(),
     icon(I.expand, t.accent, "sidebar-expand"),
-    blankRow(),
+    gap(),
+    sep(),
+    gap(),
     icon(I.plus, t.green, "conv:0"),
+    gap(),
     icon(I.search, t.text, "search"),
-    blankRow(),
-    { segs: [{ text: String(tab.conversations.length).padStart(3), fg: t.dim }], action: "sidebar-expand" },
+    gap(),
+    sep(),
+    gap(),
+    icon(I.chat, t.blue, "sidebar-expand"),
   ];
-  if (tab.tasks.some((x) => x.status === "in_progress")) rows.push(blankRow(), icon(I.progress, t.yellow, "sidebar-expand"));
+  if (tab.mcp.length) rows.push(gap(), gap(), icon(I.plug, mcpFailed ? t.red : mcpOk ? t.green : t.dim, "sidebar-expand"));
+  if (tab.tasks.some((x) => x.status === "in_progress")) rows.push(gap(), gap(), icon(I.progress, t.yellow, "sidebar-expand"));
   while (rows.length < height) rows.push({ segs: [], action: "sidebar-expand" });
   return rows.slice(0, height);
 }
