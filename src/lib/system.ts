@@ -121,7 +121,7 @@ export const CONCISE_STYLE = [
 /** Appended to Claude Code's system prompt when no custom agent is chosen. */
 export const CONCISE_PROMPT = `${UI_PROMPT}\n\n${CONCISE_STYLE}`;
 
-const configDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "claude-tui");
+const configDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "phoenix-a");
 const configFile = join(configDir, "config.json");
 
 /** Tokens the triagem MCP kept out of Claude today: (log read − summary returned) / 4, an estimate. */

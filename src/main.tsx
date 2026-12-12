@@ -14,25 +14,25 @@ import { App } from "./ui/App.js";
 
 const arg = process.argv[2];
 if (arg === "-h" || arg === "--help") {
-  console.log("uso: claude-tui [diretório]\n\nChat de terminal para o Claude Code. F1 dentro do app mostra os atalhos.");
+  console.log("uso: phx [diretório]\n\nPhoenix A: chat de terminal para o Claude Code e o Grok. F1 dentro do app mostra os atalhos.");
   process.exit(0);
 }
 
 try {
   execFileSync("claude", ["--version"], { stdio: "ignore" });
 } catch {
-  console.error("claude-tui: o comando `claude` (Claude Code) não foi encontrado no PATH.");
+  console.error("phx: o comando `claude` (Claude Code) não foi encontrado no PATH.");
   process.exit(1);
 }
 
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
-  console.error("claude-tui: precisa rodar num terminal interativo.");
+  console.error("phx: precisa rodar num terminal interativo.");
   process.exit(1);
 }
 
 const cwd = resolve(expandHome(arg ?? process.cwd()));
 if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
-  console.error(`claude-tui: não é um diretório: ${cwd}`);
+  console.error(`phx: não é um diretório: ${cwd}`);
   process.exit(1);
 }
 

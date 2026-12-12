@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Tickets MCP server (stdio, newline-delimited JSON-RPC): claude-tui starts it for every
+// Tickets MCP server (stdio, newline-delimited JSON-RPC): Phoenix A starts it for every
 // session so Claude records demands as Obsidian notes instead of free-form memory.
 // CTUI_PROJECT names the project the tickets belong to.
 import readline from "node:readline";

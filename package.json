@@ -1,5 +1,5 @@
 {
-  "name": "claude-tui",
+  "name": "phoenix-a",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -24,6 +24,6 @@
     "typescript": "^7.0.2"
   },
   "bin": {
-    "claude-tui": "src/main.tsx"
+    "phx": "src/main.tsx"
   }
 }

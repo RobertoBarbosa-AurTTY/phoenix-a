@@ -15,12 +15,12 @@ export interface Agent {
   effort?: string;
   prompt: string;
   path: string;
-  /** Comes from the project's .claude-tui/agentes instead of the global folder. */
+  /** Comes from the project's .phoenix-a/agentes instead of the global folder. */
   project: boolean;
 }
 
-export const globalAgentsDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "claude-tui", "agentes");
-export const projectAgentsDir = (cwd: string) => join(cwd, ".claude-tui", "agentes");
+export const globalAgentsDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "phoenix-a", "agentes");
+export const projectAgentsDir = (cwd: string) => join(cwd, ".phoenix-a", "agentes");
 
 const SEEDS: Record<string, string> = {
   foco: `---

@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
  * Orchestration: Markdown files with steps the user defines once and every agent follows.
  * `quando: sempre` files are rules appended to the system prompt; the other triggers run
  * their steps after an event (a ticket finished, …). A step starting with `$` is a shell
- * command claude-tui runs itself and stops on failure; any other step is an instruction
+ * command Phoenix A runs itself and stops on failure; any other step is an instruction
  * sent to Claude.
  */
 export type FlowTrigger = "sempre" | "ticket-aberto" | "ticket-finalizado" | "ticket-cancelado" | "manual";
@@ -22,7 +22,7 @@ export const TRIGGER_LABEL: Record<FlowTrigger, string> = {
 
 export interface FlowStepDef {
   text: string;
-  /** A `$ command` claude-tui runs; otherwise an instruction for Claude. */
+  /** A `$ command` Phoenix A runs; otherwise an instruction for Claude. */
   shell: boolean;
 }
 
@@ -38,14 +38,14 @@ export interface Flow {
   project: boolean;
 }
 
-export const globalFlowsDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "claude-tui", "orquestracao");
-export const projectFlowsDir = (cwd: string) => join(cwd, ".claude-tui", "orquestracao");
+export const globalFlowsDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "phoenix-a", "orquestracao");
+export const projectFlowsDir = (cwd: string) => join(cwd, ".phoenix-a", "orquestracao");
 
 const SEED = `---
 name: Entrega
 description: testes, commit e push ao finalizar uma demanda
 # Troque para ticket-finalizado para rodar sempre que um ticket for finalizado
-# (o claude-tui pergunta antes). Outros: sempre, ticket-aberto, ticket-cancelado, manual.
+# (o Phoenix A pergunta antes). Outros: sempre, ticket-aberto, ticket-cancelado, manual.
 quando: manual
 ---
 - $ git status --short
@@ -136,7 +136,7 @@ export function createFlow(id: string, name: string): string {
     mkdirSync(globalFlowsDir, { recursive: true });
     writeFileSync(
       path,
-      `---\nname: ${name}\ndescription: o que esta orquestração faz, em uma linha\n# sempre | ticket-aberto | ticket-finalizado | ticket-cancelado | manual\nquando: manual\n---\n- $ comando que o claude-tui roda (para no primeiro erro)\n- Instrução em texto que o Claude executa\n`,
+      `---\nname: ${name}\ndescription: o que esta orquestração faz, em uma linha\n# sempre | ticket-aberto | ticket-finalizado | ticket-cancelado | manual\nquando: manual\n---\n- $ comando que o Phoenix A roda (para no primeiro erro)\n- Instrução em texto que o Claude executa\n`,
     );
   }
   return path;
@@ -154,7 +154,7 @@ export function flowsPrompt(flows: Flow[]): string {
   const auto = flows.filter((f) => f.trigger.startsWith("ticket-") && f.steps.length);
   if (auto.length) {
     parts.push(
-      "claude-tui runs these orchestration flows by itself after the event, once the user confirms: " +
+      "Phoenix A runs these orchestration flows by itself after the event, once the user confirms: " +
         auto.map((f) => `"${f.name}" (${TRIGGER_LABEL[f.trigger]}: ${f.steps.map((s) => (s.shell ? `$ ${s.text}` : s.text)).join(" → ")})`).join("; ") +
         ". Do not run those steps yourself when you change a ticket's status; when a flow sends you one of its steps, do only that step.",
     );

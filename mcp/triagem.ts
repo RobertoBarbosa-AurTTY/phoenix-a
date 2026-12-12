@@ -2,7 +2,7 @@
 // - consultar_problemas: busca por significado nas notas Problemas/ do Obsidian (nvidia/nemotron-3.5-embed-8b).
 // - triar_log: agrupa os erros por assinatura (local), classifica (nvidia/nemotron-3.5-bolt-e4b) e consulta as notas.
 // Se a NVIDIA falhar (ou com local:true), a classificação cai para o ollama local (qwen3:4b-instruct, cabe inteiro na GPU).
-// Tudo que sai da máquina passa antes pelo redact() do claude-tui e pelas regras extras abaixo.
+// Tudo que sai da máquina passa antes pelo redact() do Phoenix A e pelas regras extras abaixo.
 // Uso: deno run --node-modules-dir=none --allow-net=integrate.api.nvidia.com,localhost:11434 --allow-read --allow-write=~/.cache/triagem --allow-env mcp/triagem.ts
 import { McpServer } from "npm:@modelcontextprotocol/sdk@1.17.4/server/mcp.js";
 import { StdioServerTransport } from "npm:@modelcontextprotocol/sdk@1.17.4/server/stdio.js";
@@ -14,7 +14,7 @@ const HOME = Deno.env.get("HOME")!;
 const NOTAS = Deno.env.get("TRIAGEM_NOTAS") ?? join(HOME, "Obsidian Vault/Claude/Problemas");
 const CACHE = join(HOME, ".cache/triagem");
 const INDICE = join(CACHE, "indice.json");
-const USO = join(CACHE, "uso.jsonl"); // uma linha por triagem; o claude-tui soma o dia na barra de status
+const USO = join(CACHE, "uso.jsonl"); // uma linha por triagem; o Phoenix A soma o dia na barra de status
 const DUMP = Deno.env.get("TRIAGEM_DUMP"); // se definido, grava aqui tudo que foi enviado à NVIDIA (auditoria)
 const API = "https://integrate.api.nvidia.com/v1";
 const EMBED = Deno.env.get("TRIAGEM_EMBED") ?? "nvidia/nemotron-3.5-embed-8b";

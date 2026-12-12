@@ -37,7 +37,7 @@ export function ticketsDir(): string {
   const vaults = [join(homedir(), "Obsidian Vault"), join(homedir(), "Documents", "Obsidian Vault")];
   const vault = vaults.find((v) => existsSync(v));
   if (vault) return join(vault, "Claude", "Tickets");
-  return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "claude-tui", "tickets");
+  return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "phoenix-a", "tickets");
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");

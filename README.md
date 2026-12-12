@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/screenshots/mascote.gif" alt="claude-tui mascot" width="200">
+  <img src="docs/screenshots/mascote.gif" alt="Phoenix A mascot" width="200">
 </p>
 
-<h1 align="center">claude-tui</h1>
+<h1 align="center">Phoenix A</h1>
 
 <p align="center">
   <b>A terminal chat UI for Claude Code, made for day-to-day backend work.</b><br>
@@ -41,9 +41,9 @@
 
 ## Why
 
-claude-tui drives the Claude Code CLI (`claude -p` with stream-json) and uses your existing Claude
+Phoenix A drives the Claude Code CLI (`claude -p` with stream-json) and uses your existing Claude
 Code login, tools, MCP servers and session history. There is no separate API key, and sessions move
-freely between claude-tui and Claude Code.
+freely between Phoenix A and Claude Code.
 
 | | |
 |---|---|
@@ -69,17 +69,17 @@ freely between claude-tui and Claude Code.
 **Install**
 
 ```sh
-git clone https://github.com/RobertoBarbosa-AurTTY/claude-tui
-cd claude-tui
+git clone https://github.com/RobertoBarbosa-AurTTY/phoenix-a
+cd phoenix-a
 bun install
 bun run src/main.tsx [directory]
 ```
 
-**Optional: a `claude-tui` command**
+**Optional: a `phx` command**
 
 ```sh
-printf '#!/bin/sh\nexec bun run "%s/src/main.tsx" "$@"\n' "$PWD" > ~/.local/bin/claude-tui
-chmod +x ~/.local/bin/claude-tui
+printf '#!/bin/sh\nexec bun run "%s/src/main.tsx" "$@"\n' "$PWD" > ~/.local/bin/phx
+chmod +x ~/.local/bin/phx
 ```
 
 <details>
@@ -134,8 +134,8 @@ type `/agentes`. Three agents come ready, and you can add your own:
 | **Analítico** | investigates first: symptom, hypotheses, evidence, root cause and trade-offs; no edits without your OK |
 | **Tutor** | explains the why and gives hints instead of the answer; you write the code |
 
-Each agent is a Markdown file in `~/.config/claude-tui/agentes/`. A project can add or override
-agents in `.claude-tui/agentes/`. Its body is appended to Claude Code's system prompt, and the
+Each agent is a Markdown file in `~/.config/phoenix-a/agentes/`. A project can add or override
+agents in `.phoenix-a/agentes/`. Its body is appended to Claude Code's system prompt, and the
 optional frontmatter sets the model and effort:
 
 ```markdown
@@ -175,7 +175,7 @@ tags: [ticket]
 **Solução:** expiresIn 1h em src/auth.ts:42.
 ```
 
-claude-tui starts a small MCP server (`src/mcp/tickets.ts`) with every session, and its tools
+Phoenix A starts a small MCP server (`src/mcp/tickets.ts`) with every session, and its tools
 are allowed without a prompt. When you ask for a concrete piece of work, Claude checks the pending
 tickets, opens one if none covers it, and marks it `finalizado` with the solution in one sentence
 when it is done (or `cancelado` with the reason). Questions and chit-chat get no ticket, and Claude
@@ -189,12 +189,12 @@ The top of the panel shows your **delivery time** for the project: the average a
 from opening to `finalizado`, so you can see how long a demand takes you. It is wall-clock time,
 so a ticket left open overnight counts the night; the median keeps one of those from skewing it. `/tickets off` turns the feature off.
 Obsidian is optional: the notes go to `~/Obsidian Vault` or `~/Documents/Obsidian Vault` when one
-exists, otherwise to `~/.local/share/claude-tui/tickets`. Set `CTUI_TICKETS` to use another folder.
+exists, otherwise to `~/.local/share/phoenix-a/tickets`. Set `CTUI_TICKETS` to use another folder.
 
 ### Orchestration: rules and flows for every agent
 
 Define once how work must be done, and every agent follows it. Each item is a Markdown file in
-`~/.config/claude-tui/orquestracao/` (or `.claude-tui/orquestracao/` in a project, which wins
+`~/.config/phoenix-a/orquestracao/` (or `.phoenix-a/orquestracao/` in a project, which wins
 over a global file with the same name). `quando` says when it applies:
 
 | `quando` | What happens |
@@ -203,7 +203,7 @@ over a global file with the same name). `quando` says when it applies:
 | `ticket-finalizado`, `ticket-aberto`, `ticket-cancelado` | a **flow** that runs after that ticket event |
 | `manual` | a flow you run from the list or with `/orquestracao <name>` |
 
-A flow is a list of steps. A step starting with `$` is a command claude-tui runs itself, and the
+A flow is a list of steps. A step starting with `$` is a command Phoenix A runs itself, and the
 flow stops at the first one that fails. Any other step is an instruction Claude carries out:
 
 ```markdown
@@ -399,12 +399,12 @@ Claude Code's own commands (`/usage`, `/context`, `/compact`, `/review`, …) pa
 
 ## Configuration
 
-Settings persist in `~/.config/claude-tui/config.json` (`$XDG_CONFIG_HOME` is respected): theme,
+Settings persist in `~/.config/phoenix-a/config.json` (`$XDG_CONFIG_HOME` is respected): theme,
 sidebar, open tabs, model, effort, filter, last plan usage and the known slash commands.
 
 | Variable | Effect |
 |----------|--------|
-| `CTUI_TICKETS=/path` | folder for demand tickets (default `<vault>/Claude/Tickets`, or `~/.local/share/claude-tui/tickets` without a vault) |
+| `CTUI_TICKETS=/path` | folder for demand tickets (default `<vault>/Claude/Tickets`, or `~/.local/share/phoenix-a/tickets` without a vault) |
 | `CTUI_PLAIN_ICONS=1` | plain Unicode icons instead of Nerd Font glyphs |
 | `CTUI_NO_KITTY=1` | do not enable the kitty keyboard protocol |
 | `CTUI_DEBUG=/path/file.log` | log key, focus and notification events |
@@ -420,7 +420,7 @@ sidebar, open tabs, model, effort, filter, last plan usage and the known slash c
 
 ## How it works
 
-claude-tui starts one `claude -p --input-format stream-json --output-format stream-json
+Phoenix A starts one `claude -p --input-format stream-json --output-format stream-json
 --permission-prompt-tool stdio` process per tab, resuming the stored session.
 
 - **Events:** it renders the streamed events and answers `can_use_tool` permission requests itself.
