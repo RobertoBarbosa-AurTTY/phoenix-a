@@ -37,7 +37,7 @@ import { buildChat } from "../view/chatRows.js";
 import { type Point, type Selection, highlightSegs, selectedCols, selectionText } from "../view/selection.js";
 import { type CodeEdit, codeBlockAt, codeEditorRows, langOf, replaceCodeBlock } from "../view/codeEdit.js";
 import { type Agent, agentId, createAgent, loadAgents } from "../lib/agents.js";
-import { STATUSES, TICKETS_PROMPT, type Ticket, type TicketStatus, listTickets, openTicket, ticketsDir, updateTicket } from "../lib/tickets.js";
+import { TICKETS_PROMPT, type Ticket, type TicketStatus, formatDuration, listTickets, openTicket, parseWhen, shortWhen, ticketStats, ticketsDir, updateTicket } from "../lib/tickets.js";
 import type { DiffInfo } from "../state/types.js";
 import {
   boxRows,
@@ -1696,6 +1696,20 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     const inner = boxW - 4;
     if (o.kind === "tickets") {
       const list = ticketsShown(o.all);
+      /** Resolution time of the project's delivered tickets. */
+      const statsRow = (): Row => {
+        const st = ticketStats(projectTickets);
+        if (!st.delivered) return { segs: [{ text: `${I.gauge} tempo de entrega: nenhum ticket finalizado ainda`, fg: t.dim }] };
+        return {
+          segs: [
+            { text: `${I.gauge} média `, fg: t.dim },
+            { text: formatDuration(st.average!), fg: t.green, bold: true },
+            { text: "  ·  mediana ", fg: t.dim },
+            { text: formatDuration(st.median!), fg: t.green, bold: true },
+            { text: `  ·  ${st.delivered} entregue${st.delivered > 1 ? "s" : ""}  ·  ${pendingTickets.length} pendente${pendingTickets.length === 1 ? "" : "s"}`, fg: t.dim },
+          ],
+        };
+      };
       const color = (st: TicketStatus) => (st === "finalizado" ? t.green : st === "cancelado" ? t.dim : t.yellow);
       const rows: Row[] = list.slice(Math.max(0, Math.min(o.index - (chatH - 14) + 1, list.length - (chatH - 13)))).slice(0, Math.max(3, chatH - 13)).map((x) => {
         const i = list.indexOf(x);
@@ -1706,6 +1720,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
             { text: sel ? "▸ " : "  ", fg: t.accent },
             { text: `#${String(x.id).padEnd(4)}`, fg: t.dim },
             { text: x.status.padEnd(11), fg: color(x.status) },
+            { text: (x.minutes !== undefined ? formatDuration(x.minutes) : "").padEnd(12), fg: t.dim },
             { text: x.title, fg: sel ? t.white : t.text },
           ],
           bg,
@@ -1721,6 +1736,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
             { text: `   ${project}`, fg: t.dim },
           ],
         },
+        statsRow(),
         { segs: [{ text: "─".repeat(inner), fg: t.line }] },
         ...rows,
       ];
@@ -1729,7 +1745,14 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       if (sel) {
         if (sel.scope) body.push(...paragraph(`Escopo: ${sel.scope}`, inner, t.text));
         if (sel.result) body.push(...paragraph(`${sel.status === "cancelado" ? "Motivo" : "Solução"}: ${sel.result}`, inner, color(sel.status)));
-        body.push(...paragraph(`${sel.created}${sel.updated !== sel.created ? ` · atualizado ${sel.updated}` : ""} · ${basename(sel.path)}`, inner, t.dim), blankRow());
+        const opened = parseWhen(sel.created);
+        const when =
+          sel.status === "finalizado" && sel.delivered
+            ? `aberto ${shortWhen(sel.created)} · entregue ${shortWhen(sel.delivered)}${sel.minutes !== undefined ? ` (${formatDuration(sel.minutes)})` : ""}`
+            : sel.status === "pendente" && opened
+              ? `aberto ${shortWhen(sel.created)} · há ${formatDuration(Math.max(0, Math.round((Date.now() - opened.getTime()) / 60_000)))}`
+              : `aberto ${shortWhen(sel.created)} · ${sel.status} ${shortWhen(sel.updated)}`;
+        body.push(...paragraph(`${when} · ${basename(sel.path)}`, inner, t.dim), blankRow());
         body.push({
           segs: [
             { text: ` ${I.done} finalizar `, fg: t.bg, bg: t.green, bold: true, action: "ticketset:finalizado" },

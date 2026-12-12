@@ -162,8 +162,10 @@ Instead of saving everything as memory, Claude keeps one note per **demand** in 
 id: 12
 status: finalizado      # pendente | finalizado | cancelado
 projeto: api-pedidos
-criado: 2026-12-11
-atualizado: 2026-12-11
+criado: 2026-12-11T14:02
+atualizado: 2026-12-11T14:40
+entregue: 2026-12-11T14:40   # stamped when it becomes finalizado
+duracao_min: 38
 tags: [ticket]
 ---
 # Token expira cedo demais
@@ -182,7 +184,10 @@ is told not to write other notes about the demand.
 The sidebar lists the project's pending tickets. Click one or type `/tickets` to open the panel:
 `f` finishes, `c` cancels, `p` reopens (each asks for an optional one-line solution or reason),
 `⏎` opens the note in the built-in editor, `n` opens a ticket yourself and `tab` switches between
-pending and all. Claude is told about the changes you make. `/tickets off` turns the feature off.
+pending and all. Claude is told about the changes you make.
+The top of the panel shows your **delivery time** for the project: the average and the median
+from opening to `finalizado`, so you can see how long a demand takes you. It is wall-clock time,
+so a ticket left open overnight counts the night; the median keeps one of those from skewing it. `/tickets off` turns the feature off.
 Obsidian is optional: the notes go to `~/Obsidian Vault` or `~/Documents/Obsidian Vault` when one
 exists, otherwise to `~/.local/share/claude-tui/tickets`. Set `CTUI_TICKETS` to use another folder.
 

@@ -3,7 +3,7 @@
 // session so Claude records demands as Obsidian notes instead of free-form memory.
 // CTUI_PROJECT names the project the tickets belong to.
 import readline from "node:readline";
-import { STATUSES, type Ticket, type TicketStatus, listTickets, openTicket, ticketsDir, updateTicket } from "../lib/tickets.js";
+import { STATUSES, type Ticket, type TicketStatus, formatDuration, listTickets, openTicket, ticketsDir, updateTicket } from "../lib/tickets.js";
 
 const project = process.env.CTUI_PROJECT ?? "";
 
@@ -47,7 +47,7 @@ const TOOLS = [
   },
 ];
 
-const line = (t: Ticket) => `#${t.id} [${t.status}] ${t.title}${t.scope ? ` — ${t.scope}` : ""}${t.result ? ` → ${t.result}` : ""}`;
+const line = (t: Ticket) => `#${t.id} [${t.status}] ${t.title}${t.scope ? ` — ${t.scope}` : ""}${t.result ? ` → ${t.result}` : ""}${t.minutes !== undefined ? ` (${formatDuration(t.minutes)})` : ""}`;
 
 function call(name: string, args: Record<string, unknown>): string {
   switch (name) {
@@ -63,7 +63,7 @@ function call(name: string, args: Record<string, unknown>): string {
       const result = typeof args.resultado === "string" ? args.resultado : undefined;
       const t = updateTicket(Number(args.id), { status, result });
       if (!t) throw new Error(`ticket #${args.id} não existe`);
-      return `ticket #${t.id} → ${t.status}`;
+      return `ticket #${t.id} → ${t.status}${t.minutes !== undefined ? ` em ${formatDuration(t.minutes)}` : ""}`;
     }
     case "ticket_listar": {
       const want = String(args.status ?? "pendente");

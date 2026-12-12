@@ -15,8 +15,13 @@ export interface Ticket {
   title: string;
   status: TicketStatus;
   project: string;
+  /** Local date-time, YYYY-MM-DDTHH:MM (older notes may have only the date). */
   created: string;
   updated: string;
+  /** When it was marked finalizado. */
+  delivered?: string;
+  /** Minutes from opening to delivery (wall clock). */
+  minutes?: number;
   scope: string;
   /** Solution when finished, reason when cancelled. */
   result: string;
@@ -35,11 +40,58 @@ export function ticketsDir(): string {
   return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "claude-tui", "tickets");
 }
 
-/** Local date (YYYY-MM-DD), not UTC: late-evening tickets keep today's date. */
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** Local date-time (YYYY-MM-DDTHH:MM), not UTC: Obsidian reads it as a date-time property. */
+export const now = (d = new Date()) =>
+  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+/** Parses our date-times as local time (a bare date is midnight local). */
+export function parseWhen(s: string): Date | undefined {
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (!m) return undefined;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0));
+}
+
+const minutesBetween = (from: string, to: string) => {
+  const a = parseWhen(from);
+  const b = parseWhen(to);
+  return a && b ? Math.max(0, Math.round((b.getTime() - a.getTime()) / 60_000)) : undefined;
 };
+
+/** 45 min, 3 h 10 min, 2 d 4 h. */
+export function formatDuration(min: number): string {
+  if (min < 60) return `${min} min`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
+  const h = Math.floor((min % (24 * 60)) / 60);
+  return `${Math.floor(min / (24 * 60))} d${h ? ` ${h} h` : ""}`;
+}
+
+/** "11/12 23:12" for the UI. */
+export function shortWhen(s: string): string {
+  const d = parseWhen(s);
+  if (!d) return s;
+  const time = /[T ]\d{2}:\d{2}/.test(s) ? ` ${pad2(d.getHours())}:${pad2(d.getMinutes())}` : "";
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}${time}`;
+}
+
+export interface TicketStats {
+  delivered: number;
+  average?: number;
+  median?: number;
+}
+
+/** Resolution time of the finished tickets. */
+export function ticketStats(tickets: Ticket[]): TicketStats {
+  const mins = tickets.filter((t) => t.status === "finalizado" && t.minutes !== undefined).map((t) => t.minutes!).sort((a, b) => a - b);
+  if (!mins.length) return { delivered: 0 };
+  const mid = Math.floor(mins.length / 2);
+  return {
+    delivered: mins.length,
+    average: Math.round(mins.reduce((a, b) => a + b, 0) / mins.length),
+    median: mins.length % 2 ? mins[mid]! : Math.round((mins[mid - 1]! + mins[mid]!) / 2),
+  };
+}
 
 /** Characters Obsidian or the filesystem refuse in a note name. */
 const fileTitle = (s: string) => s.replace(/[\\/:*?"<>|#^[\]]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
@@ -65,6 +117,8 @@ export function parseTicket(text: string, path: string): Ticket | undefined {
     project: meta.projeto ?? "",
     created: meta.criado ?? "",
     updated: meta.atualizado ?? meta.criado ?? "",
+    delivered: status === "finalizado" ? meta.entregue || undefined : undefined,
+    minutes: status === "finalizado" && meta.duracao_min !== undefined && meta.duracao_min !== "" ? Number(meta.duracao_min) : undefined,
     scope: body.match(/^\*\*Escopo:\*\*\s*(.*)$/m)?.[1]?.trim() ?? "",
     result: body.match(/^\*\*(?:Solução|Motivo):\*\*\s*(.*)$/m)?.[1]?.trim() ?? "",
     path,
@@ -79,6 +133,8 @@ function render(t: Omit<Ticket, "path">): string {
     `projeto: ${t.project}`,
     `criado: ${t.created}`,
     `atualizado: ${t.updated}`,
+    ...(t.delivered ? [`entregue: ${t.delivered}`] : []),
+    ...(t.minutes !== undefined ? [`duracao_min: ${t.minutes}`] : []),
     "tags: [ticket]",
     "---",
     `# ${t.title}`,
@@ -114,7 +170,7 @@ export function listTickets(project?: string, dir = ticketsDir()): Ticket[] {
 export function openTicket(title: string, scope: string, project: string, dir = ticketsDir()): Ticket {
   mkdirSync(dir, { recursive: true });
   const id = Math.max(0, ...listTickets(undefined, dir).map((t) => t.id)) + 1;
-  const t = { id, title: oneLine(title), status: "pendente" as const, project, created: today(), updated: today(), scope: oneLine(scope), result: "" };
+  const t = { id, title: oneLine(title), status: "pendente" as const, project, created: now(), updated: now(), scope: oneLine(scope), result: "" };
   const path = join(dir, fileName(id, t.title));
   writeFileSync(path, render(t));
   return { ...t, path };
@@ -135,8 +191,16 @@ export function updateTicket(
     scope: change.scope !== undefined ? oneLine(change.scope) : t.scope,
     // Going back to pending drops the old solution unless a new one is given.
     result: change.result !== undefined ? oneLine(change.result) : change.status === "pendente" ? "" : t.result,
-    updated: today(),
+    updated: now(),
   };
+  // Delivery time is stamped once, when it becomes finalizado; leaving that status clears it.
+  if (next.status !== "finalizado") {
+    next.delivered = undefined;
+    next.minutes = undefined;
+  } else if (t.status !== "finalizado" || !t.delivered) {
+    next.delivered = next.updated;
+    next.minutes = minutesBetween(t.created, next.updated);
+  }
   let path = t.path;
   if (next.title !== t.title) {
     path = join(dir, fileName(id, next.title));
