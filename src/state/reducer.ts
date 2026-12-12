@@ -2,7 +2,7 @@ import { basename, isAbsolute, relative } from "node:path";
 import type { PlanLimits, SessionEvent } from "../claude/session.js";
 import type { AppState, Block, FlowBlock, Conversation, DiffInfo, Mode, QueuedMessage, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
-import { GROK_SESSION_PREFIX } from "../providers/grok.js";
+import { sessionAgent } from "../providers/index.js";
 
 export type Action =
   | { type: "session"; tabId: string; event: SessionEvent; extra?: SessionExtra }
@@ -236,7 +236,8 @@ function tabReducer(tab: Tab, action: Action): Tab {
 function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
   const diffs = extra.diffs ?? {};
   // Blocks remember who answered, so the bubble names the right agent even after a model switch.
-  const by = tab.sessionId?.startsWith(GROK_SESSION_PREFIX) ? { agent: "grok" as const } : {};
+  const agent = sessionAgent(tab.sessionId);
+  const by = agent ? { agent } : {};
   switch (e.type) {
     case "init":
       return {

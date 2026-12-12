@@ -19,7 +19,7 @@ export interface DiffInfo {
 }
 
 /** Who answered, when it was not Claude. */
-export type Agent = "grok";
+export type Agent = "grok" | "copilot";
 
 export type Block =
   | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[] }

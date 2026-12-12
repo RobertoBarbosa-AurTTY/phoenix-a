@@ -14,7 +14,7 @@ import { App } from "./ui/App.js";
 
 const arg = process.argv[2];
 if (arg === "-h" || arg === "--help") {
-  console.log("uso: phx [diretório]\n\nPhoenix A: chat de terminal para o Claude Code e o Grok. F1 dentro do app mostra os atalhos.");
+  console.log("uso: phx [diretório]\n\nPhoenix A: chat de terminal para o Claude Code, o Grok e o Copilot. F1 dentro do app mostra os atalhos.");
   process.exit(0);
 }
 

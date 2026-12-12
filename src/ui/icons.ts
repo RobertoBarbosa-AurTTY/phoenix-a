@@ -33,6 +33,8 @@ const nerd = {
   gauge: "\u{F029A}",
   /** Grok has no Nerd Font glyph; its logo is a slashed circle. */
   grok: "⊘",
+  /** Nerd Font octicon "copilot". */
+  copilot: "\u{F4B8}",
   user: "\u{F0004}",
   filter: "\u{F0232}",
   chat: "\u{F0B79}",
@@ -71,6 +73,7 @@ const plain: typeof nerd = {
   command: "^",
   gauge: "◔",
   grok: "⊘",
+  copilot: "◉",
   user: "•",
   filter: "◉",
   chat: "◇",

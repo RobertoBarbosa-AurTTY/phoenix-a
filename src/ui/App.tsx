@@ -8,7 +8,9 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { computeDiff } from "../claude/diff.js";
 import { listConversations, loadConversation } from "../claude/history.js";
 import { ClaudeSession, type SessionEvent, type UserContent } from "../claude/session.js";
-import { GROK_SESSION_PREFIX, GrokSession, grokUsage, isGrokModel } from "../providers/grok.js";
+import { grokUsage, isGrokModel } from "../providers/grok.js";
+import type { AcpSession } from "../providers/acp.js";
+import { acpProviderFor, newAcpSession, sessionAgent } from "../providers/index.js";
 import { clipboardImage, clipboardText, humanBytes, type ImageAttachment } from "../lib/image.js";
 import {
   expandHome,
@@ -55,11 +57,11 @@ import * as ed from "./editor.js";
 import { Rows } from "./RowLine.js";
 import { MINI_WIDTH, buildMiniSidebar, buildSidebar, sidebarItems } from "./sidebarRows.js";
 
-type Session = ClaudeSession | GrokSession;
+type Session = ClaudeSession | AcpSession;
 
 const FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
-/** Grok's spinner: braille dots chasing round, in place of Claude's ✻. */
-const GROK_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/** Grok's and Copilot's spinner: braille dots chasing round, in place of Claude's ✻. */
+const ACP_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 type Focus = "input" | "chat" | "sidebar" | "logs";
 type Overlay =
@@ -90,7 +92,7 @@ const LOCAL_COMMANDS: Command[] = [
   { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },
   { name: "tickets", description: "tickets de demanda no Obsidian: pendentes, finalizar, cancelar · /tickets on|off" },
   { name: "orquestracao", description: "regras e fluxos para todo agente (ex.: ao finalizar → testes → commit → push)" },
-  { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet, /modelo grok)" },
+  { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet, /modelo grok, /modelo copilot)" },
   { name: "segredo", description: "informa uma senha/token num popup, sem passar pelo chat (ex.: /segredo DB_SENHA)" },
   { name: "esforco", description: "nível de raciocínio: low (econômico), medium, high" },
   { name: "detalhes", description: "mostra/recolhe as etapas de processamento" },
@@ -240,9 +242,9 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
   const theme = themeByName(state.theme);
   const tab = state.tabs[state.active]!;
-  // The active tab talks to Grok: its mark, spinner and wording replace Claude's.
-  const grokActive = isGrokModel(tab.modelOverride ?? state.defaultModel);
-  const frames = grokActive ? GROK_FRAMES : FRAMES;
+  // The active tab talks to Grok or Copilot: its mark, spinner and wording replace Claude's.
+  const acpActive = acpProviderFor(tab.modelOverride ?? state.defaultModel);
+  const frames = acpActive ? ACP_FRAMES : FRAMES;
   const t = theme;
 
   // ----------------------------------------------------------- effects
@@ -368,7 +370,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       dispatch({ type: "set-limits", limits: event.limits });
       return;
     }
-    // Grok has no slash commands to offer; an empty list must not wipe Claude's.
+    // Grok and Copilot offer no slash commands here; an empty list must not wipe Claude's.
     if (event.type === "init" && event.slashCommands.length && event.slashCommands.join() !== stateRef.current.commands.join()) {
       dispatch({ type: "set-commands", commands: event.slashCommands });
     }
@@ -455,10 +457,11 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       // Read the agent file now, so edits saved since the last start apply.
       const agent = app.agent ? loadAgents(target.cwd).find((a) => a.id === app.agent) : undefined;
       const model = target.modelOverride ?? agent?.model ?? app.defaultModel;
-      const session = isGrokModel(model) ? new GrokSession({ cwd: target.cwd, model, resume: target.sessionId }) : new ClaudeSession({
+      const acp = acpProviderFor(model);
+      const session = acp ? newAcpSession(acp, { cwd: target.cwd, model, resume: target.sessionId }) : new ClaudeSession({
         cwd: target.cwd,
-        // A Grok conversation id means nothing to Claude: it starts its own.
-        resume: target.sessionId?.startsWith(GROK_SESSION_PREFIX) ? undefined : target.sessionId,
+        // A Grok or Copilot conversation id means nothing to Claude: it starts its own.
+        resume: sessionAgent(target.sessionId) ? undefined : target.sessionId,
         model,
         effort: agent?.effort ?? app.effort,
         chatMode: target.mode === "chat",
@@ -1278,7 +1281,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       case "modelo":
       case "model":
         if (arg) setModel(arg);
-        else setOverlay({ kind: "prompt", purpose: "model", title: "Modelo (ex.: opus, sonnet, haiku, grok; vazio = padrão)", editor: ed.emptyEditor });
+        else setOverlay({ kind: "prompt", purpose: "model", title: "Modelo (ex.: opus, sonnet, haiku, grok, copilot; vazio = padrão)", editor: ed.emptyEditor });
         return true;
       case "segredo":
       case "secret":
@@ -1478,7 +1481,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       title: editingPermission ? `editando ${tab.permission?.toolName ?? ""} antes de permitir` : undefined,
       placeholder: codeEdit
         ? "editando código no balão acima · ctrl+s salva · esc cancela"
-        : tab.permission && !editingPermission ? "responda o pedido acima: s / S / n / e" : tab.busy ? "pode escrever: a mensagem entra na fila" : `pergunte algo ao ${grokActive ? "Grok" : "Claude"}…`,
+        : tab.permission && !editingPermission ? "responda o pedido acima: s / S / n / e" : tab.busy ? "pode escrever: a mensagem entra na fila" : `pergunte algo ao ${acpActive?.label ?? "Claude"}…`,
       hint: inputHint,
       maxLines: editingPermission ? 10 : 6,
     },
@@ -1514,13 +1517,13 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         selected: focus === "chat" ? selectedTool : undefined,
         frame: frames[frame % frames.length]!,
         tick: frame,
-        agent: grokActive ? "grok" : undefined,
+        agent: acpActive?.agent,
         copied,
         details: state.details,
         expanded: expandedGroups,
         codeEdit,
       }),
-    [tab, chatW, t, focus, selectedTool, frame, copied, state.details, expandedGroups, codeEdit, grokActive],
+    [tab, chatW, t, focus, selectedTool, frame, copied, state.details, expandedGroups, codeEdit, acpActive],
   );
   const toolIds = [...layout.toolRows.keys()];
   const maxScroll = Math.max(0, layout.rows.length - chatH);
@@ -2140,8 +2143,11 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const statusFinal = [statusRow(tab, cols, t, {
       defaultModel: activeAgent?.model ?? state.defaultModel,
       effort: activeAgent?.effort ?? state.effort,
-      // The bar follows the model in use: Grok's weekly pool or Claude's plan.
-      limits: isGrokModel(tab.modelOverride ?? activeAgent?.model ?? state.defaultModel) ? state.grokLimits : state.limits,
+      // The bar follows the model in use: Grok's weekly pool, Claude's plan, or none for Copilot.
+      limits: (() => {
+        const agent = acpProviderFor(tab.modelOverride ?? activeAgent?.model ?? state.defaultModel)?.agent;
+        return agent === "grok" ? state.grokLimits : agent ? undefined : state.limits;
+      })(),
       saved: state.saved,
       agent: activeAgent?.name,
     })];
@@ -2382,6 +2388,9 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       case "agentnew":
         return setOverlay({ kind: "prompt", purpose: "new-agent", title: "Nome do novo agente (ex.: Revisor)", editor: ed.emptyEditor });
       case "usage":
+        if (acpProviderFor(tab.modelOverride ?? state.defaultModel)?.agent === "copilot") {
+          return notice("o Copilot não informa o uso do plano por aqui; veja em github.com/settings/copilot");
+        }
         if (isGrokModel(tab.modelOverride ?? state.defaultModel)) {
           return grokUsage().then((limits) => {
             if (!limits) return notice("o Grok não informou o uso do plano agora", "error");

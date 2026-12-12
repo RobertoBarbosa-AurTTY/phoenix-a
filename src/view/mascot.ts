@@ -36,6 +36,23 @@ export function grokLines(tick: number): string[] {
   return k % 8 >= 4 ? ["", ...GROK] : [...GROK, ""];
 }
 
+/** Copilot's mark on the welcome screen: the goggled helmet, in quadrant blocks. */
+const COPILOT = [
+  "   ▗▄▄▄▄▄▄▄▄▄▄▄▖   ",
+  "  ▐█▀▀▀▀▜█▛▀▀▀▀█▌  ",
+  "  ▐█▄▄▄▄▟█▙▄▄▄▄█▌  ",
+  " ▟██▀▀▀▀▀▀▀▀▀▀▀██▙ ",
+  " ███   ▐▌  ▐▌  ███ ",
+  " ▜██▄▄▄▄▄▄▄▄▄▄▄██▛ ",
+  "   ▀▀▀▀▀▀▀▀▀▀▀▀▀   ",
+] as const;
+
+/** The Copilot mark, breathing like the mascot. */
+export function copilotLines(tick: number): string[] {
+  const k = ((tick % 40) + 40) % 40;
+  return k % 8 >= 4 ? ["", ...COPILOT] : [...COPILOT, ""];
+}
+
 export function mascotLines(tick: number): string[] {
   const k = ((tick % 40) + 40) % 40;
   const blink = k === 12 || k === 13 || k === 26;
