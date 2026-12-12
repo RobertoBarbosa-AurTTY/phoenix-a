@@ -122,4 +122,6 @@ export interface AppState {
   redact: boolean;
   /** Custom agent id (agentes/<id>.md); undefined = default concise style. */
   agent?: string;
+  /** Claude records demands as tickets in the vault (default on). */
+  tickets: boolean;
 }

@@ -94,6 +94,8 @@ export interface Config {
   limits?: import("../claude/session.js").PlanLimits;
   /** Custom agent id (file name in agentes/); unset = default style. */
   agent?: string;
+  /** Demand tickets in the Obsidian vault (default on). */
+  tickets?: boolean;
 }
 
 /** What the UI can render; appended for every agent. */

@@ -152,6 +152,39 @@ In the list, `e` opens the selected agent's `.md` in the built-in editor (`ctrl+
 creates a new one. A change applies from the next message, and the conversation is kept.
 `/agentes foco` switches directly, and `/agentes padrao` goes back to the default concise style.
 
+### Demand tickets in Obsidian
+
+Instead of saving everything as memory, Claude keeps one note per **demand** in your Obsidian vault
+(`<vault>/Claude/Tickets`), holding only the scope and the solution:
+
+```markdown
+---
+id: 12
+status: finalizado      # pendente | finalizado | cancelado
+projeto: api-pedidos
+criado: 2026-12-11
+atualizado: 2026-12-11
+tags: [ticket]
+---
+# Token expira cedo demais
+
+**Escopo:** o JWT expira em 5 min; deve durar 1h.
+
+**Solução:** expiresIn 1h em src/auth.ts:42.
+```
+
+claude-tui starts a small MCP server (`src/mcp/tickets.ts`) with every session, and its tools
+are allowed without a prompt. When you ask for a concrete piece of work, Claude checks the pending
+tickets, opens one if none covers it, and marks it `finalizado` with the solution in one sentence
+when it is done (or `cancelado` with the reason). Questions and chit-chat get no ticket, and Claude
+is told not to write other notes about the demand.
+
+The sidebar lists the project's pending tickets. Click one or type `/tickets` to open the panel:
+`f` finishes, `c` cancels, `p` reopens (each asks for an optional one-line solution or reason),
+`⏎` opens the note in the built-in editor, `n` opens a ticket yourself and `tab` switches between
+pending and all. Claude is told about the changes you make. `/tickets off` turns the feature off.
+The vault is `~/Obsidian Vault` or `~/Documents/Obsidian Vault`; set `CTUI_TICKETS` to use another folder.
+
 ### Logs panel and clickable stack traces
 
 `/logs <container>` follows `docker logs -f`; `/logs <command>` follows any command, such as
@@ -308,6 +341,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/logs <container or command>` | open the logs panel |
 | `/filtro [on\|off]` | secrets and personal data filter |
 | `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
+| `/tickets [todos\|on\|off]` | demand tickets panel, or turn tickets on or off |
 | `/agentes [name]` | choose an agent, or open the list to edit their `.md` |
 | `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |
 | `/esforco low\|medium\|high` | reasoning effort |
@@ -327,6 +361,7 @@ sidebar, open tabs, model, effort, filter, last plan usage and the known slash c
 
 | Variable | Effect |
 |----------|--------|
+| `CTUI_TICKETS=/path` | folder for demand tickets (default `<vault>/Claude/Tickets`) |
 | `CTUI_PLAIN_ICONS=1` | plain Unicode icons instead of Nerd Font glyphs |
 | `CTUI_NO_KITTY=1` | do not enable the kitty keyboard protocol |
 | `CTUI_DEBUG=/path/file.log` | log key, focus and notification events |

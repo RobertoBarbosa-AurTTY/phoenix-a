@@ -1,6 +1,9 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import readline from "node:readline";
+import { basename } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ticketsDir } from "../lib/tickets.js";
 
 /** A content block of an assistant message, as Claude Code reports it. */
 export type ContentBlock =
@@ -75,7 +78,12 @@ export interface SessionOptions {
   appendSystemPrompt?: string;
   /** Deny reading .env files. */
   protectSecrets?: boolean;
+  /** Start the tickets MCP server so Claude records demands in the vault. */
+  tickets?: boolean;
 }
+
+const TICKETS_SERVER = fileURLToPath(new URL("../mcp/tickets.ts", import.meta.url));
+const TICKET_TOOLS = ["ticket_abrir", "ticket_status", "ticket_listar"].map((t) => `mcp__tickets__${t}`);
 
 export type PermissionDecision =
   | { behavior: "allow"; updatedInput: Record<string, unknown> }
@@ -144,6 +152,10 @@ export class ClaudeSession {
     if (effort) args.push("--effort", effort);
     if (appendSystemPrompt) args.push("--append-system-prompt", appendSystemPrompt);
     if (chatMode) args.push("--tools", "");
+    if (this.options.tickets) {
+      const server = { command: process.execPath, args: ["run", TICKETS_SERVER], env: { CTUI_PROJECT: basename(cwd), CTUI_TICKETS: ticketsDir() } };
+      args.push("--mcp-config", JSON.stringify({ mcpServers: { tickets: server } }), "--allowedTools", ...TICKET_TOOLS);
+    }
     // Secrets files stay out of the conversation unless the user turns the filter off.
     if (this.options.protectSecrets) args.push("--disallowedTools", "Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Read(**/.env.*)");
 

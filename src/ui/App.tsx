@@ -37,6 +37,7 @@ import { buildChat } from "../view/chatRows.js";
 import { type Point, type Selection, highlightSegs, selectedCols, selectionText } from "../view/selection.js";
 import { type CodeEdit, codeBlockAt, codeEditorRows, langOf, replaceCodeBlock } from "../view/codeEdit.js";
 import { type Agent, agentId, createAgent, loadAgents } from "../lib/agents.js";
+import { STATUSES, TICKETS_PROMPT, type Ticket, type TicketStatus, listTickets, openTicket, ticketsDir, updateTicket } from "../lib/tickets.js";
 import type { DiffInfo } from "../state/types.js";
 import {
   boxRows,
@@ -59,11 +60,13 @@ type Overlay =
   | { kind: "palette"; query: string; index: number }
   | { kind: "help" }
   | { kind: "source"; path: string; line: number }
-  | { kind: "prompt"; purpose: "new-tab" | "model" | "secret" | "new-agent"; title: string; editor: ed.Editor; error?: string; name?: string }
+  | { kind: "prompt"; purpose: "new-tab" | "model" | "secret" | "new-agent" | "new-ticket" | "ticket-result"; ticket?: number; status?: TicketStatus; title: string; editor: ed.Editor; error?: string; name?: string }
   /** Agent picker: index 0 is the default style, then loadAgents order. */
   | { kind: "agents"; index: number }
-  /** An agent's .md file open in the code editor. */
-  | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string };
+  /** Tickets of the current project; `all` also shows finished and cancelled ones. */
+  | { kind: "tickets"; index: number; all: boolean }
+  /** A .md file (agent or ticket) open in the code editor; esc goes back to its list. */
+  | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string; back: "agents" | "tickets" };
 
 interface Command {
   name: string;
@@ -77,6 +80,7 @@ const LOCAL_COMMANDS: Command[] = [
   { name: "chat", description: "modo CHAT: só conversa, sem ferramentas" },
   { name: "agente", description: "modo AGENTE: lê, edita e roda comandos" },
   { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },
+  { name: "tickets", description: "tickets de demanda no Obsidian: pendentes, finalizar, cancelar · /tickets on|off" },
   { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet)" },
   { name: "segredo", description: "informa uma senha/token num popup, sem passar pelo chat (ex.: /segredo DB_SENHA)" },
   { name: "esforco", description: "nível de raciocínio: low (econômico), medium, high" },
@@ -194,6 +198,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const [codeEditState, setCodeEditState] = useState<{ tabId: string; ce: CodeEdit } | undefined>(undefined);
   /** Bumped after an agent file is saved or created, so the list is read again. */
   const [agentsVersion, setAgentsVersion] = useState(0);
+  /** Bumped when tickets may have changed (Claude's tools, a turn ending, an edit here). */
+  const [ticketsVersion, setTicketsVersion] = useState(0);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const toggleGroup = (action: string) =>
     setExpandedGroups((prev) => {
@@ -258,8 +264,9 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       commands: state.commands,
       limits: state.limits,
       agent: state.agent,
+      tickets: state.tickets,
     });
-  }, [state.theme, state.sidebar, state.sidebarMini, state.redact, state.tabs.length, state.defaultModel, state.effort, state.details, state.commands, state.limits, state.agent]);
+  }, [state.tickets, state.theme, state.sidebar, state.sidebarMini, state.redact, state.tabs.length, state.defaultModel, state.effort, state.details, state.commands, state.limits, state.agent]);
 
   // `@` completion needs the file list of the active tab.
   const token = ed.activeToken(editor);
@@ -308,6 +315,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const onEvent = useCallback((tabId: string, session: ClaudeSession, event: SessionEvent) => {
     const current = findTab(tabId);
     if (!current) return;
+    if (event.type === "result" || event.type === "tool-result") setTicketsVersion((v) => v + 1);
 
     if (event.type === "permission" && current.alwaysAllow.includes(event.toolName)) {
       session.respond(event.requestId, { behavior: "allow", updatedInput: event.input });
@@ -424,7 +432,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         model: target.modelOverride ?? agent?.model ?? app.defaultModel,
         effort: agent?.effort ?? app.effort,
         chatMode: target.mode === "chat",
-        appendSystemPrompt: agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT,
+        appendSystemPrompt: (agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT) + (app.tickets ? `\n\n${TICKETS_PROMPT}` : ""),
+        tickets: app.tickets,
         protectSecrets: app.redact,
       });
       session.subscribe((e) => onEvent(target.id, session, e));
@@ -555,8 +564,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     setOverlay({ kind: "agents", index: current });
   };
 
-  /** Opens agent `index` (1-based in the picker) in the editor. */
-  const editAgentFile = (path: string) => {
+  /** Opens an agent or ticket note in the editor; esc returns to `back`. */
+  const editAgentFile = (path: string, back: "agents" | "tickets" = "agents") => {
     let text = "";
     try {
       text = readFileSync(path, "utf8");
@@ -566,6 +575,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     setOverlay({
       kind: "agent-edit",
       path,
+      back,
       ce: { editor: { value: text, cursor: 0 }, lang: "md", label: basename(path), original: text },
     });
   };
@@ -576,6 +586,11 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     } catch (err) {
       return notice(`não consegui salvar ${o.path}: ${(err as Error).message}`, "error");
     }
+    if (o.back === "tickets") {
+      setTicketsVersion((v) => v + 1);
+      notice(`${I.save} ${basename(o.path)} salvo`);
+      return openTickets();
+    }
     setAgentsVersion((v) => v + 1);
     const saved = loadAgents(tab.cwd);
     const edited = saved.find((a) => a.path === o.path);
@@ -584,6 +599,41 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     notice(`${I.save} ${tildePath(o.path)} salvo${edited && edited.id === state.agent ? " · vale a partir da próxima mensagem" : ""}`);
     setOverlay({ kind: "agents", index: Math.max(0, saved.findIndex((a) => a.path === o.path) + 1) });
   };
+
+  // ----------------------------------------------------------- tickets
+
+  const allTickets = useMemo(() => listTickets(), [ticketsVersion]);
+  const project = basename(tab.cwd);
+  const projectTickets = allTickets.filter((x) => x.project === project);
+  const pendingTickets = projectTickets.filter((x) => x.status === "pendente");
+  const ticketsShown = (all: boolean) => (all ? projectTickets : pendingTickets);
+
+  const openTickets = (all = false) => setOverlay({ kind: "tickets", index: 0, all });
+
+  const setTicketStatus = (ticket: Ticket, status: TicketStatus, result?: string) => {
+    try {
+      updateTicket(ticket.id, { status, result });
+    } catch (err) {
+      return notice(`não consegui atualizar o ticket #${ticket.id}: ${(err as Error).message}`, "error");
+    }
+    setTicketsVersion((v) => v + 1);
+    notice(`${I.ticket} #${ticket.id} ${ticket.title} → ${status}`);
+    // Claude learns about it with the next message, so it does not reopen or redo the work.
+    dispatch({ type: "add-context", tabId: tab.id, text: `[O usuário marcou o ticket #${ticket.id} "${ticket.title}" como ${status}${result ? `: ${result}` : ""}.]` });
+  };
+
+  /** Finishing or cancelling asks for the one-line solution or reason (optional). */
+  const askTicketResult = (ticket: Ticket, status: TicketStatus) =>
+    status === "pendente"
+      ? (setTicketStatus(ticket, status), openTickets())
+      : setOverlay({
+          kind: "prompt",
+          purpose: "ticket-result",
+          ticket: ticket.id,
+          status,
+          title: `#${ticket.id} ${status === "finalizado" ? "solução" : "motivo do cancelamento"} em uma frase (vazio = sem)`,
+          editor: ed.setText(ticket.result),
+        });
 
   const cycleTheme = () => {
     const i = themes.findIndex((x) => x.name === state.theme);
@@ -989,6 +1039,14 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         if (arg) setAgent(arg === "padrao" || arg === "padrão" || arg === "default" ? undefined : arg);
         else openAgents();
         return true;
+      case "tickets":
+      case "ticket":
+        if (arg === "on" || arg === "off") {
+          dispatch({ type: "set-tickets", on: arg === "on" });
+          restartIdleSessions();
+          notice(arg === "on" ? `${I.ticket} tickets ligados: o Claude registra as demandas em ${tildePath(ticketsDir())}` : "tickets desligados: o Claude não registra demandas");
+        } else openTickets(arg === "todos" || arg === "all");
+        return true;
       case "modelo":
       case "model":
         if (arg) setModel(arg);
@@ -1116,6 +1174,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     { label: "Nova aba (outro diretório)…", detail: "/aba", run: openNewTabPrompt },
     { label: "Fechar aba", detail: "/fechar", run: () => closeTab() },
     { label: `Modo ${tab.mode === "agent" ? "CHAT (sem ferramentas)" : "AGENTE"}`, detail: "⇧tab", run: () => setMode(tab.mode === "agent" ? "chat" : "agent") },
+    { label: `Tickets de demanda (${pendingTickets.length} pendentes)`, detail: "/tickets", run: () => openTickets() },
     { label: `Trocar agente… (atual: ${activeAgent?.name ?? "padrão"})`, detail: "^g", run: openAgents },
     { label: `Trocar modelo… (atual: ${state.defaultModel ?? "padrão"})`, detail: "/modelo", run: () => runCommand("modelo", "") },
     { label: `Esforço: ${state.effort} → ${EFFORTS[(EFFORTS.indexOf(state.effort) + 1) % EFFORTS.length]}`, detail: "/esforco", run: () => runCommand("esforco", "") },
@@ -1299,7 +1358,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     // ---- overlays
     if (overlay) {
       if (overlay.kind === "agent-edit") {
-        if (key.escape) return openAgents();
+        if (key.escape) return overlay.back === "tickets" ? openTickets() : openAgents();
         if (key.ctrl && input === "s") return saveAgentFile(overlay);
         if (key.ctrl && input === "v") {
           void clipboardText().then((txt) => {
@@ -1313,6 +1372,20 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       }
       if (key.escape) return setOverlay(null);
       if (overlay.kind === "help") return setOverlay(null);
+      if (overlay.kind === "tickets") {
+        const list = ticketsShown(overlay.all);
+        const sel = list[overlay.index];
+        if (key.upArrow || input === "k") return setOverlay({ ...overlay, index: Math.max(0, overlay.index - 1) });
+        if (key.downArrow || input === "j") return setOverlay({ ...overlay, index: Math.min(list.length - 1, overlay.index + 1) });
+        if (key.tab || input === "t") return setOverlay({ ...overlay, all: !overlay.all, index: 0 });
+        if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-ticket", title: "Título da demanda", editor: ed.emptyEditor });
+        if (!sel) return;
+        if (key.return || input === "e") return editAgentFile(sel.path, "tickets");
+        if (input === "f") return askTicketResult(sel, "finalizado");
+        if (input === "c") return askTicketResult(sel, "cancelado");
+        if (input === "p") return askTicketResult(sel, "pendente");
+        return;
+      }
       if (overlay.kind === "agents") {
         const count = agents.length + 1;
         if (key.upArrow || input === "k") return setOverlay({ ...overlay, index: Math.max(0, overlay.index - 1) });
@@ -1355,6 +1428,17 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
           if (err) return setOverlay({ ...overlay, error: err });
         } else if (overlay.purpose === "secret") {
           setSecret(overlay.name!, e.value);
+        } else if (overlay.purpose === "new-ticket") {
+          const title = e.value.trim();
+          if (!title) return setOverlay({ ...overlay, error: "dê um título à demanda" });
+          const created = openTicket(title, "", project);
+          setTicketsVersion((v) => v + 1);
+          notice(`${I.ticket} ticket #${created.id} aberto: ${created.title}`);
+          return openTickets();
+        } else if (overlay.purpose === "ticket-result") {
+          const target = allTickets.find((x) => x.id === overlay.ticket);
+          if (target) setTicketStatus(target, overlay.status!, e.value.trim() || undefined);
+          return openTickets();
         } else if (overlay.purpose === "new-agent") {
           const name = e.value.trim();
           if (!agentId(name)) return setOverlay({ ...overlay, error: "use letras ou números no nome" });
@@ -1531,7 +1615,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     ? []
     : state.sidebarMini
       ? buildMiniSidebar(tab, middleH, t)
-      : buildSidebar(tab, { focused: focus === "sidebar", cursor: sidebarCursor, search, confirmDelete }, sidebarW, middleH, t);
+      : buildSidebar(tab, { focused: focus === "sidebar", cursor: sidebarCursor, search, confirmDelete, tickets: state.tickets ? pendingTickets : undefined }, sidebarW, middleH, t);
 
   let visible: Row[];
   // Layout row shown at the top of the chat pane (screen row 3).
@@ -1606,10 +1690,61 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       const top = Math.max(0, Math.min(cur - Math.floor(room / 2), lines.length - room));
       const body: Row[] = [all[0]!, ...lines.slice(top, top + room), all[all.length - 1]!];
       body.push({ segs: [{ text: `${tildePath(o.path)}  ·  esc volta à lista`, fg: t.dim }] });
-      return boxRows(`${I.agent} agente`, body, chatOuterW, t, boxW);
+      return boxRows(o.back === "tickets" ? `${I.ticket} ticket` : `${I.agent} agente`, body, chatOuterW, t, boxW);
     }
     const boxW = Math.min(72, chatOuterW - 4);
     const inner = boxW - 4;
+    if (o.kind === "tickets") {
+      const list = ticketsShown(o.all);
+      const color = (st: TicketStatus) => (st === "finalizado" ? t.green : st === "cancelado" ? t.dim : t.yellow);
+      const rows: Row[] = list.slice(Math.max(0, Math.min(o.index - (chatH - 14) + 1, list.length - (chatH - 13)))).slice(0, Math.max(3, chatH - 13)).map((x) => {
+        const i = list.indexOf(x);
+        const sel = i === o.index;
+        const bg = sel ? t.selected : undefined;
+        return {
+          segs: [
+            { text: sel ? "▸ " : "  ", fg: t.accent },
+            { text: `#${String(x.id).padEnd(4)}`, fg: t.dim },
+            { text: x.status.padEnd(11), fg: color(x.status) },
+            { text: x.title, fg: sel ? t.white : t.text },
+          ],
+          bg,
+          action: `ticketpick:${i}`,
+        };
+      });
+      const sel = list[o.index];
+      const body: Row[] = [
+        {
+          segs: [
+            { text: o.all ? "  pendentes " : " ● pendentes ", fg: o.all ? t.dim : t.white, bold: !o.all, action: "ticketfilter:0" },
+            { text: o.all ? " ● todos " : "  todos ", fg: o.all ? t.white : t.dim, bold: o.all, action: "ticketfilter:1" },
+            { text: `   ${project}`, fg: t.dim },
+          ],
+        },
+        { segs: [{ text: "─".repeat(inner), fg: t.line }] },
+        ...rows,
+      ];
+      if (!list.length) body.push(...paragraph(o.all ? "Nenhum ticket neste projeto ainda." : "Nenhuma demanda pendente. O Claude abre um ticket quando você pede um trabalho.", inner, t.dim));
+      body.push(blankRow());
+      if (sel) {
+        if (sel.scope) body.push(...paragraph(`Escopo: ${sel.scope}`, inner, t.text));
+        if (sel.result) body.push(...paragraph(`${sel.status === "cancelado" ? "Motivo" : "Solução"}: ${sel.result}`, inner, color(sel.status)));
+        body.push(...paragraph(`${sel.created}${sel.updated !== sel.created ? ` · atualizado ${sel.updated}` : ""} · ${basename(sel.path)}`, inner, t.dim), blankRow());
+        body.push({
+          segs: [
+            { text: ` ${I.done} finalizar `, fg: t.bg, bg: t.green, bold: true, action: "ticketset:finalizado" },
+            { text: " " },
+            { text: ` ${I.close} cancelar `, fg: t.bg, bg: t.red, bold: true, action: "ticketset:cancelado" },
+            { text: " " },
+            { text: ` ${I.todo} pendente `, fg: t.bg, bg: t.yellow, bold: true, action: "ticketset:pendente" },
+            { text: " " },
+            { text: ` ${I.edit} nota `, fg: t.bg, bg: t.blue, bold: true, action: "ticketedit" },
+          ],
+        });
+      }
+      body.push({ segs: [{ text: "f finaliza · c cancela · p reabre · ⏎ nota · n novo · tab filtro", fg: t.dim }] });
+      return boxRows(`${I.ticket} tickets`, body, chatOuterW, t, boxW);
+    }
     if (o.kind === "agents") {
       const nameW = Math.max(6, ...agents.map((a) => a.name.length + (a.project ? 10 : 0))) + 2;
       const items: ListItem[] = [
@@ -1654,7 +1789,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         ...inputRows({ editor: o.purpose === "secret" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
       ];
       if (o.error) body.push({ segs: [{ text: o.error, fg: t.red }] });
-      return boxRows(o.purpose === "new-tab" ? "nova aba" : o.purpose === "secret" ? "segredo" : o.purpose === "new-agent" ? "novo agente" : "modelo", body, chatOuterW, t, boxW);
+      return boxRows(o.purpose === "new-tab" ? "nova aba" : o.purpose === "secret" ? "segredo" : o.purpose === "new-agent" ? "novo agente" : o.purpose === "new-ticket" ? "novo ticket" : o.purpose === "ticket-result" ? "ticket" : "modelo", body, chatOuterW, t, boxW);
     }
     const keys: [string, string][] = [
       ["⏎", "enviar"],
@@ -1670,6 +1805,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       ["alt+1…9", "trocar de aba"],
       ["^k", "paleta de comandos"],
       ["^g", "agentes (foco, analítico, tutor…)"],
+      ["/tickets", "demandas: finalizar, cancelar, reabrir"],
       ["^b", "mostrar/ocultar painel"],
       ["^t", "trocar tema"],
       ["^q", "sair"],
@@ -1881,6 +2017,25 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       case "agentedit": {
         const a = agents[Number(rest) - 1];
         return a ? editAgentFile(a.path) : undefined;
+      }
+      case "tickets":
+        return openTickets();
+      case "ticketopen": {
+        const x = allTickets.find((y) => y.id === Number(rest));
+        if (!x) return;
+        const list = ticketsShown(x.status !== "pendente");
+        return setOverlay({ kind: "tickets", index: Math.max(0, list.indexOf(x)), all: x.status !== "pendente" });
+      }
+      case "ticketfilter":
+        return overlay?.kind === "tickets" ? setOverlay({ ...overlay, all: rest === "1", index: 0 }) : undefined;
+      case "ticketpick":
+        return overlay?.kind === "tickets" ? setOverlay({ ...overlay, index: Number(rest) }) : undefined;
+      case "ticketset":
+      case "ticketedit": {
+        if (overlay?.kind !== "tickets") return;
+        const x = ticketsShown(overlay.all)[overlay.index];
+        if (!x) return;
+        return kind === "ticketedit" ? editAgentFile(x.path, "tickets") : askTicketResult(x, rest as TicketStatus);
       }
       case "agentnew":
         return setOverlay({ kind: "prompt", purpose: "new-agent", title: "Nome do novo agente (ex.: Revisor)", editor: ed.emptyEditor });

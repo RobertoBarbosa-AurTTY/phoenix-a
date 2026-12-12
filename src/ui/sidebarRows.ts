@@ -3,6 +3,7 @@ import { I } from "./icons.js";
 import { type Row, type Seg, blankRow, fit, segsWidth } from "../text/segments.js";
 import type { Theme } from "../theme.js";
 import type { Conversation, Tab } from "../state/types.js";
+import type { Ticket } from "../lib/tickets.js";
 
 export interface SidebarView {
   focused: boolean;
@@ -10,6 +11,8 @@ export interface SidebarView {
   search?: string;
   /** Index of the conversation waiting for delete confirmation. */
   confirmDelete?: number;
+  /** Pending demand tickets of this project; undefined when tickets are off. */
+  tickets?: Ticket[];
 }
 
 export const MINI_WIDTH = 6;
@@ -64,6 +67,15 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
 
   // Lower sections first, so the conversation list gets whatever height is left.
   const lower: Row[] = [];
+  if (view.tickets) {
+    lower.push(sep(), blankRow(), { ...title("TICKETS", view.tickets.length ? `${view.tickets.length} pendente${view.tickets.length > 1 ? "s" : ""}` : "ver", t.yellow), action: "tickets" });
+    if (view.tickets.length === 0) lower.push({ ...pad([{ text: "  nenhuma demanda pendente", fg: t.dim }]), action: "tickets" });
+    for (const x of view.tickets.slice(0, 4)) {
+      lower.push({ ...pad([{ text: `  ${I.ticket} `, fg: t.yellow }, { text: `#${x.id} `, fg: t.dim }, { text: x.title, fg: t.text }]), action: `ticketopen:${x.id}` });
+    }
+    if (view.tickets.length > 4) lower.push({ ...pad([{ text: `  … +${view.tickets.length - 4}`, fg: t.dim }]), action: "tickets" });
+    lower.push(blankRow());
+  }
   lower.push(sep(), blankRow(), title("CONTEXTO"));
   const files = tab.contextFiles.slice(-6);
   if (files.length === 0) lower.push(pad([{ text: "  nenhum arquivo ainda", fg: t.dim }]));

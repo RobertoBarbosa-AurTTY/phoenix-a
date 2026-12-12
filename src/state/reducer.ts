@@ -37,7 +37,8 @@ export type Action =
   | { type: "set-commands"; commands: string[] }
   | { type: "set-limits"; limits: PlanLimits }
   | { type: "set-saved"; saved: number }
-  | { type: "set-agent"; agent?: string };
+  | { type: "set-agent"; agent?: string }
+  | { type: "set-tickets"; on: boolean };
 
 /** Facts gathered outside the reducer (file reads) for a session event. */
 export interface SessionExtra {
@@ -100,6 +101,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, effort: action.effort };
     case "set-agent":
       return { ...state, agent: action.agent };
+    case "set-tickets":
+      return { ...state, tickets: action.on };
     case "set-default-model":
       return { ...state, defaultModel: action.model };
     case "toggle-details":
