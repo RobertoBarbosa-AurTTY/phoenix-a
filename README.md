@@ -183,7 +183,8 @@ The sidebar lists the project's pending tickets. Click one or type `/tickets` to
 `f` finishes, `c` cancels, `p` reopens (each asks for an optional one-line solution or reason),
 `⏎` opens the note in the built-in editor, `n` opens a ticket yourself and `tab` switches between
 pending and all. Claude is told about the changes you make. `/tickets off` turns the feature off.
-The vault is `~/Obsidian Vault` or `~/Documents/Obsidian Vault`; set `CTUI_TICKETS` to use another folder.
+Obsidian is optional: the notes go to `~/Obsidian Vault` or `~/Documents/Obsidian Vault` when one
+exists, otherwise to `~/.local/share/claude-tui/tickets`. Set `CTUI_TICKETS` to use another folder.
 
 ### Logs panel and clickable stack traces
 
@@ -361,7 +362,7 @@ sidebar, open tabs, model, effort, filter, last plan usage and the known slash c
 
 | Variable | Effect |
 |----------|--------|
-| `CTUI_TICKETS=/path` | folder for demand tickets (default `<vault>/Claude/Tickets`) |
+| `CTUI_TICKETS=/path` | folder for demand tickets (default `<vault>/Claude/Tickets`, or `~/.local/share/claude-tui/tickets` without a vault) |
 | `CTUI_PLAIN_ICONS=1` | plain Unicode icons instead of Nerd Font glyphs |
 | `CTUI_NO_KITTY=1` | do not enable the kitty keyboard protocol |
 | `CTUI_DEBUG=/path/file.log` | log key, focus and notification events |

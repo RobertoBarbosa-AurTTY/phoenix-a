@@ -23,12 +23,16 @@ export interface Ticket {
   path: string;
 }
 
-/** CTUI_TICKETS, else Claude/Tickets inside the first vault found. */
+/**
+ * CTUI_TICKETS, else Claude/Tickets inside an existing Obsidian vault, else the app's own
+ * data folder: Obsidian is optional, and no vault is created for someone who does not use it.
+ */
 export function ticketsDir(): string {
   if (process.env.CTUI_TICKETS) return process.env.CTUI_TICKETS;
   const vaults = [join(homedir(), "Obsidian Vault"), join(homedir(), "Documents", "Obsidian Vault")];
-  const vault = vaults.find((v) => existsSync(v)) ?? vaults[0]!;
-  return join(vault, "Claude", "Tickets");
+  const vault = vaults.find((v) => existsSync(v));
+  if (vault) return join(vault, "Claude", "Tickets");
+  return join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "claude-tui", "tickets");
 }
 
 /** Local date (YYYY-MM-DD), not UTC: late-evening tickets keep today's date. */
@@ -144,7 +148,7 @@ export function updateTicket(
 
 /** Appended to the system prompt: tickets are the only memory of a demand. */
 export const TICKETS_PROMPT = [
-  "Demand tickets: the user keeps a record of demands as tickets (tools mcp__tickets__*), stored as notes in their Obsidian vault.",
+  "Demand tickets: the user keeps a record of demands as tickets (tools mcp__tickets__*), stored as Markdown notes (usually in their Obsidian vault).",
   "When the user asks for a concrete piece of work (a fix, a feature, a change, an investigation with a deliverable),",
   "first call ticket_listar to see whether a pending ticket already covers it; if none does, call ticket_abrir once,",
   "with a short title and the scope in one or two sentences. Plain questions, explanations and chit-chat get no ticket.",
