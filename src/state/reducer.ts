@@ -2,6 +2,7 @@ import { basename, isAbsolute, relative } from "node:path";
 import type { PlanLimits, SessionEvent } from "../claude/session.js";
 import type { AppState, Block, FlowBlock, Conversation, DiffInfo, Mode, QueuedMessage, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
+import { GROK_SESSION_PREFIX } from "../providers/grok.js";
 
 export type Action =
   | { type: "session"; tabId: string; event: SessionEvent; extra?: SessionExtra }
@@ -112,7 +113,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "set-commands":
       return { ...state, commands: action.commands };
     case "set-limits":
-      return { ...state, limits: action.limits };
+      return action.limits.source === "grok" ? { ...state, grokLimits: action.limits } : { ...state, limits: action.limits };
     case "set-saved":
       return { ...state, saved: action.saved };
   }
@@ -234,6 +235,8 @@ function tabReducer(tab: Tab, action: Action): Tab {
 
 function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
   const diffs = extra.diffs ?? {};
+  // Blocks remember who answered, so the bubble names the right agent even after a model switch.
+  const by = tab.sessionId?.startsWith(GROK_SESSION_PREFIX) ? { agent: "grok" as const } : {};
   switch (e.type) {
     case "init":
       return {
@@ -248,7 +251,7 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
     case "message-start":
       return { ...tab, contextUsed: e.contextTokens, thinking: true };
     case "text-start":
-      return { ...tab, thinking: false, blocks: [...tab.blocks, { kind: "text", id: e.key, text: "", at: Date.now() }] };
+      return { ...tab, thinking: false, blocks: [...tab.blocks, { kind: "text", id: e.key, text: "", at: Date.now(), ...by }] };
     case "text-delta": {
       const blocks = tab.blocks.slice();
       for (let i = blocks.length - 1; i >= 0; i--) {
@@ -258,7 +261,7 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
           return { ...tab, blocks };
         }
       }
-      return { ...tab, blocks: [...blocks, { kind: "text", id: e.key, text: e.text, at: Date.now() }] };
+      return { ...tab, blocks: [...blocks, { kind: "text", id: e.key, text: e.text, at: Date.now(), ...by }] };
     }
     case "tool-start":
       if (tab.blocks.some((b) => b.kind === "tool" && b.id === e.id)) return tab;
@@ -267,14 +270,14 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
         thinking: false,
         blocks: [
           ...tab.blocks,
-          { kind: "tool", id: e.id, name: e.name, input: {}, status: "running", startedAt: Date.now(), expanded: false },
+          { kind: "tool", id: e.id, name: e.name, input: {}, status: "running", startedAt: Date.now(), expanded: false, ...by },
         ],
       };
     case "assistant": {
       let next = tab;
       for (const c of e.content) {
         if (c.type === "text" && !e.streamed && typeof c.text === "string" && c.text.trim()) {
-          next = { ...next, blocks: [...next.blocks, { kind: "text", id: nextId(), text: c.text, at: Date.now() }] };
+          next = { ...next, blocks: [...next.blocks, { kind: "text", id: nextId(), text: c.text, at: Date.now(), ...by }] };
         } else if (c.type === "tool_use") {
           const tu = c as { id: string; name: string; input: Record<string, unknown> };
           const exists = next.blocks.some((b) => b.kind === "tool" && b.id === tu.id);
@@ -286,6 +289,7 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
             status: "running",
             startedAt: Date.now(),
             expanded: false,
+            ...by,
           };
           const diff = diffs[tu.id];
           const snapshot = extra.snapshots?.[tu.id];

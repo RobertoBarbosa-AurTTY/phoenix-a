@@ -11,6 +11,31 @@ const FEET = ["  ▘▘ ▝▝  ", "  ▝▘ ▝▘  "] as const;
 
 export const MASCOT_WIDTH = 10;
 
+/**
+ * Grok's logo on the welcome screen, traced from the official mark (a ring cut
+ * by a slash) into quadrant blocks, with its thin strokes thickened so they
+ * survive at this size.
+ */
+const GROK = [
+  "                    ▗▞",
+  "       ▗▄▄▄▄▄▄▄   ▗▟▀ ",
+  "     ▄████▛▀▜█▛▀▗▟█▛  ",
+  "   ▗███▀      ▗▟███▌  ",
+  "   ███      ▗▟█▀▀██▌  ",
+  "   ██▌    ▗▟▛▘   ███  ",
+  "   ██▙  ▗▞▀     ▗██▌  ",
+  "   ▐██▙        ▄██▛   ",
+  "   ▟█▀▗▄▟▙▄▄▄▟███▀    ",
+  " ▗▞▀   ▀▀▜███▀▀▘      ",
+  "▞▘                    ",
+] as const;
+
+/** The Grok logo, breathing like the mascot (one row lower for half of each 8-tick beat). */
+export function grokLines(tick: number): string[] {
+  const k = ((tick % 40) + 40) % 40;
+  return k % 8 >= 4 ? ["", ...GROK] : [...GROK, ""];
+}
+
 export function mascotLines(tick: number): string[] {
   const k = ((tick % 40) + 40) % 40;
   const blink = k === 12 || k === 13 || k === 26;

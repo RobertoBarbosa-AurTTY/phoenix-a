@@ -18,9 +18,12 @@ export interface DiffInfo {
   hidden: number;
 }
 
+/** Who answered, when it was not Claude. */
+export type Agent = "grok";
+
 export type Block =
   | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[] }
-  | { kind: "text"; id: string; text: string; at?: number; edited?: number[] }
+  | { kind: "text"; id: string; text: string; at?: number; edited?: number[]; agent?: Agent }
   | {
       kind: "tool";
       id: string;
@@ -35,6 +38,7 @@ export type Block =
       /** File contents around an edit, so the turn can be undone. */
       snapshot?: Snapshot;
       undone?: boolean;
+      agent?: Agent;
     }
   | { kind: "shell"; id: string; command: string; output: string; exitCode: number }
   | { kind: "notice"; id: string; text: string; tone: "info" | "error" }
@@ -139,6 +143,8 @@ export interface AppState {
   /** Slash commands Claude Code reported last time, so completion works before the first message. */
   commands: string[];
   limits?: import("../claude/session.js").PlanLimits;
+  /** Grok plan usage, shown when the active model is Grok. */
+  grokLimits?: import("../claude/session.js").PlanLimits;
   /** Estimated tokens the triagem MCP kept out of Claude today. */
   saved?: number;
   sidebarMini?: boolean;

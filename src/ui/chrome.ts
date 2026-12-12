@@ -8,7 +8,7 @@ import type { Editor } from "./editor.js";
 
 export function headerRows(state: AppState, cols: number, t: Theme, frame: string): Row[] {
   const segs: Seg[] = [
-    { text: " ✻ claude-tui", fg: t.accent, bold: true },
+    { text: " ✻ Phoenix A", fg: t.accent, bold: true },
     { text: "  │  ", fg: t.line },
   ];
   state.tabs.forEach((tab, i) => {

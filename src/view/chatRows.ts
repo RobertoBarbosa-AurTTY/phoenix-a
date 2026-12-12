@@ -4,9 +4,9 @@ import { linkify } from "../lib/sourceRefs.js";
 import { codeBlockRows, copyStore, markdownRows } from "../text/markdown.js";
 import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows, wrapSegs } from "../text/segments.js";
 import type { Theme } from "../theme.js";
-import type { Block, DiffInfo, FlowBlock, FlowStep, Permission, Tab, ToolBlock } from "../state/types.js";
+import type { Agent, Block, DiffInfo, FlowBlock, FlowStep, Permission, Tab, ToolBlock } from "../state/types.js";
 import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
-import { MASCOT_WIDTH, mascotLines } from "./mascot.js";
+import { MASCOT_WIDTH, grokLines, mascotLines } from "./mascot.js";
 
 export interface ChatLayout {
   rows: Row[];
@@ -24,6 +24,8 @@ interface Ctx {
   frame: string;
   /** UI frame counter, for the welcome mascot. */
   tick?: number;
+  /** The tab talks to Grok: its mark replaces the mascot. */
+  agent?: Agent;
   waiting?: string;
   copied?: string;
   details: boolean;
@@ -41,6 +43,7 @@ export interface ChatOptions {
   selected?: string;
   frame: string;
   tick?: number;
+  agent?: Agent;
   copied?: string;
   details: boolean;
   expanded: Set<string>;
@@ -267,11 +270,11 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number): Row[] {
 
   const first = blocks[0]!;
   const at = blocks.map((b) => (b.kind === "text" ? b.at : b.kind === "tool" && b.startedAt ? b.startedAt : undefined)).find(Boolean);
-  const left: Seg[] = [
-    { text: " ✻ ", fg: t.accent },
-    { text: "claude", fg: t.accent, bold: true },
-    ...(at ? [{ text: ` · ${hhmm(at)}`, fg: t.dim }] : []),
-  ];
+  const agent = blocks.map((b) => (b.kind === "text" || b.kind === "tool" ? b.agent : undefined)).find(Boolean);
+  const left: Seg[] = agent === "grok"
+    ? [{ text: ` ${I.grok} `, fg: t.text }, { text: "grok", fg: t.text, bold: true }]
+    : [{ text: " ✻ ", fg: t.accent }, { text: "claude", fg: t.accent, bold: true }];
+  if (at) left.push({ text: ` · ${hhmm(at)}`, fg: t.dim });
   const right: Seg[] = [];
   const edits = blocks.filter((b): b is ToolBlock => b.kind === "tool" && b.status === "ok" && b.snapshot?.after !== undefined);
   if (edits.length) {
@@ -696,7 +699,9 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
   };
   return [
     blankRow(),
-    ...mascotLines(ctx.tick ?? 0).map((line) => center([{ text: line || " ".repeat(MASCOT_WIDTH), fg: t.accent }])),
+    ...(ctx.agent === "grok" ? grokLines(ctx.tick ?? 0) : mascotLines(ctx.tick ?? 0)).map((line) =>
+      center([{ text: line || " ".repeat(MASCOT_WIDTH), fg: ctx.agent === "grok" ? t.text : t.accent }]),
+    ),
     center([{ text: tab.cwd, fg: t.dim }]),
     blankRow(),
     center([{ text: "Escreva uma mensagem e tecle ⏎ para começar.", fg: t.text }]),

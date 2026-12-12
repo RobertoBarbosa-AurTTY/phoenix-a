@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { computeDiff } from "../claude/diff.js";
 import { listConversations, loadConversation } from "../claude/history.js";
 import { ClaudeSession, type SessionEvent, type UserContent } from "../claude/session.js";
+import { GROK_SESSION_PREFIX, GrokSession, grokUsage, isGrokModel } from "../providers/grok.js";
 import { clipboardImage, clipboardText, humanBytes, type ImageAttachment } from "../lib/image.js";
 import {
   expandHome,
@@ -54,7 +55,11 @@ import * as ed from "./editor.js";
 import { Rows } from "./RowLine.js";
 import { MINI_WIDTH, buildMiniSidebar, buildSidebar, sidebarItems } from "./sidebarRows.js";
 
+type Session = ClaudeSession | GrokSession;
+
 const FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
+/** Grok's spinner: braille dots chasing round, in place of Claude's ✻. */
+const GROK_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 type Focus = "input" | "chat" | "sidebar" | "logs";
 type Overlay =
@@ -85,7 +90,7 @@ const LOCAL_COMMANDS: Command[] = [
   { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },
   { name: "tickets", description: "tickets de demanda no Obsidian: pendentes, finalizar, cancelar · /tickets on|off" },
   { name: "orquestracao", description: "regras e fluxos para todo agente (ex.: ao finalizar → testes → commit → push)" },
-  { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet)" },
+  { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet, /modelo grok)" },
   { name: "segredo", description: "informa uma senha/token num popup, sem passar pelo chat (ex.: /segredo DB_SENHA)" },
   { name: "esforco", description: "nível de raciocínio: low (econômico), medium, high" },
   { name: "detalhes", description: "mostra/recolhe as etapas de processamento" },
@@ -94,7 +99,7 @@ const LOCAL_COMMANDS: Command[] = [
   { name: "fechar", description: "fecha a aba atual" },
   { name: "painel", description: "mostra/oculta o painel lateral" },
   { name: "ajuda", description: "atalhos de teclado" },
-  { name: "sair", description: "fecha o claude-tui" },
+  { name: "sair", description: "fecha o Phoenix A" },
 ];
 
 /** Claude Code commands that work in this mode, with descriptions; others come from the CLI. */
@@ -173,7 +178,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const [state, dispatch] = useReducer(reducer, initial);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const sessions = useRef(new Map<string, ClaudeSession>());
+  const sessions = useRef(new Map<string, Session>());
 
   const [focus, setFocus] = useState<Focus>("input");
   const [overlay, setOverlay] = useState<Overlay | null>(null);
@@ -196,6 +201,11 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const [, setLogsTick] = useState(0);
   const [logsView, setLogsView] = useState<LogsView>({ errorsOnly: false, scroll: 0, focused: false });
   const [containers, setContainers] = useState<string[]>([]);
+  // With Grok as the model, the usage bar shows its weekly pool from the start.
+  useEffect(() => {
+    if (isGrokModel(state.defaultModel)) grokUsage().then((limits) => limits && dispatch({ type: "set-limits", limits }));
+  }, [state.defaultModel]);
+
   useEffect(() => {
     dockerContainers().then(setContainers);
     return () => logsRef.current?.stop();
@@ -230,6 +240,9 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
   const theme = themeByName(state.theme);
   const tab = state.tabs[state.active]!;
+  // The active tab talks to Grok: its mark, spinner and wording replace Claude's.
+  const grokActive = isGrokModel(tab.modelOverride ?? state.defaultModel);
+  const frames = grokActive ? GROK_FRAMES : FRAMES;
   const t = theme;
 
   // ----------------------------------------------------------- effects
@@ -323,7 +336,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
   const findTab = (id: string) => stateRef.current.tabs.find((x) => x.id === id);
 
-  const onEvent = useCallback((tabId: string, session: ClaudeSession, event: SessionEvent) => {
+  const onEvent = useCallback((tabId: string, session: Session, event: SessionEvent) => {
     const current = findTab(tabId);
     if (!current) return;
     if (event.type === "result" || event.type === "tool-result") setTicketsVersion((v) => v + 1);
@@ -355,7 +368,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       dispatch({ type: "set-limits", limits: event.limits });
       return;
     }
-    if (event.type === "init" && event.slashCommands.join() !== stateRef.current.commands.join()) {
+    // Grok has no slash commands to offer; an empty list must not wipe Claude's.
+    if (event.type === "init" && event.slashCommands.length && event.slashCommands.join() !== stateRef.current.commands.join()) {
       dispatch({ type: "set-commands", commands: event.slashCommands });
     }
 
@@ -381,15 +395,15 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     if (looking) return;
     if (event.type === "permission") {
       const what = typeof event.input.file_path === "string" ? event.input.file_path.split("/").pop() : event.description ?? "";
-      notify(`claude-tui · ${target.name}`, `Pedindo permissão: ${event.toolName} ${what}`.trim(), true);
+      notify(`Phoenix A · ${target.name}`, `Pedindo permissão: ${event.toolName} ${what}`.trim(), true);
       dispatch({ type: "set-unread", tabId: target.id, unread: true });
     } else if (event.type === "result") {
       const last = [...target.blocks].reverse().find((b) => b.kind === "text");
       const line = last && last.kind === "text" ? last.text.replace(/[#*`>|]/g, "").trim().split("\n")[0] ?? "" : "";
-      notify(`claude-tui · ${target.name}`, event.isError ? "Terminou com erro" : line || "Resposta pronta");
+      notify(`Phoenix A · ${target.name}`, event.isError ? "Terminou com erro" : line || "Resposta pronta");
       dispatch({ type: "set-unread", tabId: target.id, unread: true });
     } else if (event.type === "exit" && event.error) {
-      notify(`claude-tui · ${target.name}`, `Erro: ${event.error}`, true);
+      notify(`Phoenix A · ${target.name}`, `Erro: ${event.error}`, true);
     }
   }
 
@@ -433,17 +447,19 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     if (skipped.length) notice(`não desfiz (o arquivo mudou depois): ${skipped.join(", ")}`, "error");
   }
 
-  const getSession = (target: Tab): ClaudeSession => {
+  const getSession = (target: Tab): Session => {
     let s = sessions.current.get(target.id);
     if (!s || !s.running) {
       s?.stop();
       const app = stateRef.current;
       // Read the agent file now, so edits saved since the last start apply.
       const agent = app.agent ? loadAgents(target.cwd).find((a) => a.id === app.agent) : undefined;
-      const session = new ClaudeSession({
+      const model = target.modelOverride ?? agent?.model ?? app.defaultModel;
+      const session = isGrokModel(model) ? new GrokSession({ cwd: target.cwd, model, resume: target.sessionId }) : new ClaudeSession({
         cwd: target.cwd,
-        resume: target.sessionId,
-        model: target.modelOverride ?? agent?.model ?? app.defaultModel,
+        // A Grok conversation id means nothing to Claude: it starts its own.
+        resume: target.sessionId?.startsWith(GROK_SESSION_PREFIX) ? undefined : target.sessionId,
+        model,
         effort: agent?.effort ?? app.effort,
         chatMode: target.mode === "chat",
         appendSystemPrompt: [
@@ -703,7 +719,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     pendingTriggers.current.delete(tabId);
     for (const block of list) dispatch({ type: "add-flow", tabId, block });
     const target = findTab(tabId);
-    if (target) notify(`claude-tui · ${target.name}`, `Orquestração aguardando: ${list.map((b) => b.name).join(", ")}`);
+    if (target) notify(`Phoenix A · ${target.name}`, `Orquestração aguardando: ${list.map((b) => b.name).join(", ")}`);
   }
 
   flowRef.current.ticketEvent = (tabId, text) => {
@@ -1262,7 +1278,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       case "modelo":
       case "model":
         if (arg) setModel(arg);
-        else setOverlay({ kind: "prompt", purpose: "model", title: "Modelo (ex.: opus, sonnet, haiku; vazio = padrão)", editor: ed.emptyEditor });
+        else setOverlay({ kind: "prompt", purpose: "model", title: "Modelo (ex.: opus, sonnet, haiku, grok; vazio = padrão)", editor: ed.emptyEditor });
         return true;
       case "segredo":
       case "secret":
@@ -1462,7 +1478,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       title: editingPermission ? `editando ${tab.permission?.toolName ?? ""} antes de permitir` : undefined,
       placeholder: codeEdit
         ? "editando código no balão acima · ctrl+s salva · esc cancela"
-        : tab.permission && !editingPermission ? "responda o pedido acima: s / S / n / e" : tab.busy ? "pode escrever: a mensagem entra na fila" : "pergunte algo ao Claude…",
+        : tab.permission && !editingPermission ? "responda o pedido acima: s / S / n / e" : tab.busy ? "pode escrever: a mensagem entra na fila" : `pergunte algo ao ${grokActive ? "Grok" : "Claude"}…`,
       hint: inputHint,
       maxLines: editingPermission ? 10 : 6,
     },
@@ -1496,14 +1512,15 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const layout = useMemo(
     () => buildChat(tab, chatW, t, {
         selected: focus === "chat" ? selectedTool : undefined,
-        frame: FRAMES[frame % FRAMES.length]!,
+        frame: frames[frame % frames.length]!,
         tick: frame,
+        agent: grokActive ? "grok" : undefined,
         copied,
         details: state.details,
         expanded: expandedGroups,
         codeEdit,
       }),
-    [tab, chatW, t, focus, selectedTool, frame, copied, state.details, expandedGroups, codeEdit],
+    [tab, chatW, t, focus, selectedTool, frame, copied, state.details, expandedGroups, codeEdit, grokActive],
   );
   const toolIds = [...layout.toolRows.keys()];
   const maxScroll = Math.max(0, layout.rows.length - chatH);
@@ -1848,7 +1865,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
   // ----------------------------------------------------------- render
 
-  const headRows = headerRows(state, cols, t, FRAMES[frame % FRAMES.length]!);
+  const headRows = headerRows(state, cols, t, frames[frame % frames.length]!);
   const sideRows = !sidebarW
     ? []
     : state.sidebarMini
@@ -2049,7 +2066,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       const body: Row[] = [
         ...listRows(items, o.index, inner, t, Math.max(3, chatH - 10), "agentpick"),
         blankRow(),
-        ...paragraph(sel ? tildePath(sel.path) + (facts ? `  ·  ${facts}` : "") : "Sem arquivo: o estilo conciso padrão do claude-tui.", inner, t.dim),
+        ...paragraph(sel ? tildePath(sel.path) + (facts ? `  ·  ${facts}` : "") : "Sem arquivo: o estilo conciso padrão do Phoenix A.", inner, t.dim),
         blankRow(),
         {
           segs: [
@@ -2123,7 +2140,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const statusFinal = [statusRow(tab, cols, t, {
       defaultModel: activeAgent?.model ?? state.defaultModel,
       effort: activeAgent?.effort ?? state.effort,
-      limits: state.limits,
+      // The bar follows the model in use: Grok's weekly pool or Claude's plan.
+      limits: isGrokModel(tab.modelOverride ?? activeAgent?.model ?? state.defaultModel) ? state.grokLimits : state.limits,
       saved: state.saved,
       agent: activeAgent?.name,
     })];
@@ -2364,6 +2382,13 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       case "agentnew":
         return setOverlay({ kind: "prompt", purpose: "new-agent", title: "Nome do novo agente (ex.: Revisor)", editor: ed.emptyEditor });
       case "usage":
+        if (isGrokModel(tab.modelOverride ?? state.defaultModel)) {
+          return grokUsage().then((limits) => {
+            if (!limits) return notice("o Grok não informou o uso do plano agora", "error");
+            dispatch({ type: "set-limits", limits });
+            notice(`Grok: ${Math.round(limits.week! * 100)}% da cota semanal usada${limits.weekResets ? `, renova em ${new Date(limits.weekResets * 1000).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""}`);
+          });
+        }
         if (tab.busy) return notice("espere a resposta terminar para ver o uso detalhado");
         return send(tab, "/usage");
       case "copy": {

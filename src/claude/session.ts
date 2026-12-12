@@ -61,6 +61,8 @@ export interface PlanLimits {
   sessionResets?: number;
   weekResets?: number;
   at: number;
+  /** Set when the numbers are Grok's plan, kept apart from Claude's. */
+  source?: "grok";
 }
 
 /** A user message: plain text, or text plus images. */
