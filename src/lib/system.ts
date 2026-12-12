@@ -92,23 +92,32 @@ export interface Config {
   details?: boolean;
   commands?: string[];
   limits?: import("../claude/session.js").PlanLimits;
+  /** Custom agent id (file name in agentes/); unset = default style. */
+  agent?: string;
 }
 
-/** Appended to Claude Code's system prompt: a clean chat, only what matters. */
-export const CONCISE_PROMPT = [
+/** What the UI can render; appended for every agent. */
+export const UI_PROMPT = [
   "You are talking to the user through a compact terminal chat UI that already shows every tool call.",
-  "Reply only with what the user needs: the answer, the result, or the one question you need answered.",
-  "Do not narrate what you are going to do or what you did step by step, do not list the files you read",
-  "or the commands you ran, and do not add recaps, caveats or offers of more help unless they are essential.",
-  "Keep answers short: a few sentences or a short list. Use code blocks only for code the user needs.",
-  "Give one recommendation, not a menu of alternatives, and stop when the answer is complete:",
-  "no closing suggestions such as 'if you prefer…' or 'it is also worth…'.",
   "Reply in the user's language.",
   "The UI renders Markdown well: headings, lists, bordered tables, callouts (> [!NOTE], > [!TIP], > [!WARNING])",
   "and two special fenced blocks. A ```chart block draws a horizontal bar chart from lines 'Label: number'",
   "(optional first line 'title: ...'); a ```progress block draws progress bars from lines 'Label: 45%' or 'Label: 3/10'.",
   "Use these visuals when they make numbers, comparisons or status clearer than prose; otherwise keep plain text.",
 ].join(" ");
+
+/** The default style: a clean chat, only what matters. */
+export const CONCISE_STYLE = [
+  "Reply only with what the user needs: the answer, the result, or the one question you need answered.",
+  "Do not narrate what you are going to do or what you did step by step, do not list the files you read",
+  "or the commands you ran, and do not add recaps, caveats or offers of more help unless they are essential.",
+  "Keep answers short: a few sentences or a short list. Use code blocks only for code the user needs.",
+  "Give one recommendation, not a menu of alternatives, and stop when the answer is complete:",
+  "no closing suggestions such as 'if you prefer…' or 'it is also worth…'.",
+].join(" ");
+
+/** Appended to Claude Code's system prompt when no custom agent is chosen. */
+export const CONCISE_PROMPT = `${UI_PROMPT}\n\n${CONCISE_STYLE}`;
 
 const configDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "claude-tui");
 const configFile = join(configDir, "config.json");

@@ -35,6 +35,7 @@ const nerd = {
   filter: "\u{F0232}",
   chat: "\u{F0B79}",
   tools: "\u{F1064}",
+  agent: "\u{F06A9}",
 };
 
 const plain: typeof nerd = {
@@ -69,6 +70,7 @@ const plain: typeof nerd = {
   filter: "◉",
   chat: "◇",
   tools: "⚙",
+  agent: "◎",
 };
 
 export const I = process.env.CTUI_PLAIN_ICONS ? plain : nerd;

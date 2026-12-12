@@ -123,6 +123,35 @@ newest first, and Claude is told the files went back.
 
 <img src="docs/screenshots/03-desfazer.png" alt="Undo on a finished turn" width="900">
 
+### Custom agents
+
+Pick how Claude works with you: click the `◎ padrão ▾` button in the status bar, press `ctrl+g` or
+type `/agentes`. Three agents come ready, and you can add your own:
+
+| Agent | Behaviour |
+|---|---|
+| **Foco** | does exactly what was asked, one task at a time, one-line summary at the end |
+| **Analítico** | investigates first: symptom, hypotheses, evidence, root cause and trade-offs; no edits without your OK |
+| **Tutor** | explains the why and gives hints instead of the answer; you write the code |
+
+Each agent is a Markdown file in `~/.config/claude-tui/agentes/`. A project can add or override
+agents in `.claude-tui/agentes/`. Its body is appended to Claude Code's system prompt, and the
+optional frontmatter sets the model and effort:
+
+```markdown
+---
+name: Revisor
+description: revisa o diff como um sênior
+model: opus      # optional
+effort: high     # optional
+---
+Você está no modo REVISOR. …
+```
+
+In the list, `e` opens the selected agent's `.md` in the built-in editor (`ctrl+s` saves) and `n`
+creates a new one. A change applies from the next message, and the conversation is kept.
+`/agentes foco` switches directly, and `/agentes padrao` goes back to the default concise style.
+
 ### Logs panel and clickable stack traces
 
 `/logs <container>` follows `docker logs -f`; `/logs <command>` follows any command, such as
@@ -256,6 +285,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `ctrl+v` | paste an image (or text) from the clipboard |
 | `ctrl+l` | open or focus the logs panel |
 | `ctrl+k` | command palette |
+| `ctrl+g` | agents: choose, edit or create |
 | `ctrl+n` | new conversation |
 | `ctrl+b` | show or hide the sidebar |
 | `ctrl+t` | change theme |
@@ -278,6 +308,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/logs <container or command>` | open the logs panel |
 | `/filtro [on\|off]` | secrets and personal data filter |
 | `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
+| `/agentes [name]` | choose an agent, or open the list to edit their `.md` |
 | `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |
 | `/esforco low\|medium\|high` | reasoning effort |
 | `/detalhes` | show or fold tool steps |

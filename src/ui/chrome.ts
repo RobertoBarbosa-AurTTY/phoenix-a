@@ -33,7 +33,7 @@ export function statusRow(
   tab: Tab,
   cols: number,
   t: Theme,
-  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number },
+  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number; agent?: string },
 ): Row {
   const bg = t.statusBg;
   const pct = tab.contextWindow ? Math.min(1, tab.contextUsed / tab.contextWindow) : 0;
@@ -45,6 +45,8 @@ export function statusRow(
   const left: Seg[] = [
     { text: " " },
     { text: agent ? "  AGENTE  " : "   CHAT   ", fg: t.bg, bg: agent ? t.accent : t.blue, bold: true, action: "mode" },
+    { text: " " },
+    { text: ` ${I.agent} ${app.agent ?? "padrão"} ▾ `, fg: t.bg, bg: app.agent ? t.purple : t.line, bold: true, action: "agents" },
     { text: "  " },
     { text: shortModel(tab.modelOverride ?? tab.model ?? app.defaultModel), fg: t.text },
     { text: ` · ${EFFORT_LABEL[app.effort] ?? app.effort}`, fg: app.effort === "low" ? t.green : t.dim },

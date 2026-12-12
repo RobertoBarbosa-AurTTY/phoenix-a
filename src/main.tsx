@@ -6,6 +6,7 @@ import { EventEmitter } from "node:events";
 import { render } from "ink";
 import { mouseFilteredStdin, term } from "./lib/terminal.js";
 import { expandHome, loadConfig } from "./lib/system.js";
+import { seedAgents } from "./lib/agents.js";
 import { newTab } from "./state/reducer.js";
 import type { AppState } from "./state/types.js";
 import { App } from "./ui/App.js";
@@ -35,6 +36,7 @@ if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
 }
 
 const config = await loadConfig();
+seedAgents();
 const saved = (config.tabs ?? []).filter((d) => d !== cwd && existsSync(d)).slice(0, 8);
 const tabs = [cwd, ...saved].map(newTab);
 
@@ -52,6 +54,7 @@ const initial: AppState = {
   details: config.details ?? false,
   commands: config.commands ?? [],
   limits: config.limits,
+  agent: config.agent,
 };
 
 const mouse = new EventEmitter();

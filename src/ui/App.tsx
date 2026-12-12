@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { I } from "./icons.js";
 import { appendFileSync, existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { basename, isAbsolute, relative, resolve } from "node:path";
 import type { EventEmitter } from "node:events";
 import { Box, useApp, useInput, usePaste, useStdin, useWindowSize } from "ink";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -15,6 +15,7 @@ import {
   hasClaudeMd,
   projectFiles,
   CONCISE_PROMPT,
+  UI_PROMPT,
   runShell,
   saveConfig,
   savedToday,
@@ -34,7 +35,8 @@ import { type MouseEvent, term } from "../lib/terminal.js";
 import { copyStore } from "../text/markdown.js";
 import { buildChat } from "../view/chatRows.js";
 import { type Point, type Selection, highlightSegs, selectedCols, selectionText } from "../view/selection.js";
-import { type CodeEdit, codeBlockAt, langOf, replaceCodeBlock } from "../view/codeEdit.js";
+import { type CodeEdit, codeBlockAt, codeEditorRows, langOf, replaceCodeBlock } from "../view/codeEdit.js";
+import { type Agent, agentId, createAgent, loadAgents } from "../lib/agents.js";
 import type { DiffInfo } from "../state/types.js";
 import {
   boxRows,
@@ -57,7 +59,11 @@ type Overlay =
   | { kind: "palette"; query: string; index: number }
   | { kind: "help" }
   | { kind: "source"; path: string; line: number }
-  | { kind: "prompt"; purpose: "new-tab" | "model" | "secret"; title: string; editor: ed.Editor; error?: string; name?: string };
+  | { kind: "prompt"; purpose: "new-tab" | "model" | "secret" | "new-agent"; title: string; editor: ed.Editor; error?: string; name?: string }
+  /** Agent picker: index 0 is the default style, then loadAgents order. */
+  | { kind: "agents"; index: number }
+  /** An agent's .md file open in the code editor. */
+  | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string };
 
 interface Command {
   name: string;
@@ -70,6 +76,7 @@ const LOCAL_COMMANDS: Command[] = [
   { name: "logs", description: "painel de logs: /logs <container> ou /logs <comando>" },
   { name: "chat", description: "modo CHAT: só conversa, sem ferramentas" },
   { name: "agente", description: "modo AGENTE: lê, edita e roda comandos" },
+  { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },
   { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet)" },
   { name: "segredo", description: "informa uma senha/token num popup, sem passar pelo chat (ex.: /segredo DB_SENHA)" },
   { name: "esforco", description: "nível de raciocínio: low (econômico), medium, high" },
@@ -185,6 +192,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     return () => logsRef.current?.stop();
   }, []);
   const [codeEditState, setCodeEditState] = useState<{ tabId: string; ce: CodeEdit } | undefined>(undefined);
+  /** Bumped after an agent file is saved or created, so the list is read again. */
+  const [agentsVersion, setAgentsVersion] = useState(0);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const toggleGroup = (action: string) =>
     setExpandedGroups((prev) => {
@@ -248,8 +257,9 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       details: state.details,
       commands: state.commands,
       limits: state.limits,
+      agent: state.agent,
     });
-  }, [state.theme, state.sidebar, state.sidebarMini, state.redact, state.tabs.length, state.defaultModel, state.effort, state.details, state.commands, state.limits]);
+  }, [state.theme, state.sidebar, state.sidebarMini, state.redact, state.tabs.length, state.defaultModel, state.effort, state.details, state.commands, state.limits, state.agent]);
 
   // `@` completion needs the file list of the active tab.
   const token = ed.activeToken(editor);
@@ -406,13 +416,15 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     if (!s || !s.running) {
       s?.stop();
       const app = stateRef.current;
+      // Read the agent file now, so edits saved since the last start apply.
+      const agent = app.agent ? loadAgents(target.cwd).find((a) => a.id === app.agent) : undefined;
       const session = new ClaudeSession({
         cwd: target.cwd,
         resume: target.sessionId,
-        model: target.modelOverride ?? app.defaultModel,
-        effort: app.effort,
+        model: target.modelOverride ?? agent?.model ?? app.defaultModel,
+        effort: agent?.effort ?? app.effort,
         chatMode: target.mode === "chat",
-        appendSystemPrompt: CONCISE_PROMPT,
+        appendSystemPrompt: agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT,
         protectSecrets: app.redact,
       });
       session.subscribe((e) => onEvent(target.id, session, e));
@@ -522,6 +534,55 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     dispatch({ type: "set-effort", effort });
     restartIdleSessions();
     notice(`esforço: ${effort}${effort === "low" ? " (econômico)" : ""}`);
+  };
+
+  // ------------------------------------------------------------ agents
+
+  const agents = useMemo(() => loadAgents(tab.cwd), [tab.cwd, agentsVersion]);
+  const activeAgent: Agent | undefined = state.agent ? agents.find((a) => a.id === state.agent) : undefined;
+
+  const setAgent = (id: string | undefined) => {
+    if (tab.busy) return notice("espere a resposta terminar antes de trocar o agente");
+    const agent = id ? agents.find((a) => a.id === id) : undefined;
+    if (id && !agent) return notice(`agente "${id}" não encontrado · /agentes lista os disponíveis`, "error");
+    dispatch({ type: "set-agent", agent: agent?.id });
+    restartIdleSessions();
+    notice(agent ? `${I.agent} agente: ${agent.name} (vale a partir da próxima mensagem)` : `${I.agent} agente padrão (conciso) restaurado`);
+  };
+
+  const openAgents = () => {
+    const current = activeAgent ? agents.indexOf(activeAgent) + 1 : 0;
+    setOverlay({ kind: "agents", index: current });
+  };
+
+  /** Opens agent `index` (1-based in the picker) in the editor. */
+  const editAgentFile = (path: string) => {
+    let text = "";
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      return notice(`não consegui ler ${path}`, "error");
+    }
+    setOverlay({
+      kind: "agent-edit",
+      path,
+      ce: { editor: { value: text, cursor: 0 }, lang: "md", label: basename(path), original: text },
+    });
+  };
+
+  const saveAgentFile = (o: Extract<Overlay, { kind: "agent-edit" }>) => {
+    try {
+      writeFileSync(o.path, o.ce.editor.value);
+    } catch (err) {
+      return notice(`não consegui salvar ${o.path}: ${(err as Error).message}`, "error");
+    }
+    setAgentsVersion((v) => v + 1);
+    const saved = loadAgents(tab.cwd);
+    const edited = saved.find((a) => a.path === o.path);
+    // The running agent changed: idle sessions pick up the new text on their next message.
+    if (edited && edited.id === state.agent) restartIdleSessions();
+    notice(`${I.save} ${tildePath(o.path)} salvo${edited && edited.id === state.agent ? " · vale a partir da próxima mensagem" : ""}`);
+    setOverlay({ kind: "agents", index: Math.max(0, saved.findIndex((a) => a.path === o.path) + 1) });
   };
 
   const cycleTheme = () => {
@@ -784,32 +845,22 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       return true;
     }
     if (key.pageUp || key.pageDown || (key.ctrl && input === "q")) return false;
-    const e = codeEdit.editor;
-    let next: ed.Editor | undefined;
-    if (key.return) {
-      const lineStart = e.value.lastIndexOf("\n", e.cursor - 1) + 1;
-      const indent = e.value.slice(lineStart).match(/^[ \t]*/)?.[0] ?? "";
-      next = ed.insert(e, "\n" + indent);
-    } else if (key.tab && !key.shift) next = ed.insert(e, "  ");
-    else if (key.tab && key.shift) {
-      const lineStart = e.value.lastIndexOf("\n", e.cursor - 1) + 1;
-      const n = e.value.slice(lineStart, lineStart + 2).match(/^ {1,2}/)?.[0].length ?? 0;
-      next = n ? { value: e.value.slice(0, lineStart) + e.value.slice(lineStart + n), cursor: Math.max(lineStart, e.cursor - n) } : e;
-    } else if (key.upArrow || key.downArrow) next = ed.vertical(e, key.upArrow ? -1 : 1) ?? e;
-    else next = editKey(e, input, key, true);
-    if (next) setCe((c) => ({ ...c, editor: next! }));
+    const next = codeKey(codeEdit.editor, input, key);
+    if (next) setCe((c) => ({ ...c, editor: next }));
     return true;
   }
 
   /** Puts the cursor at line/column (from a click). */
   function placeCodeCursor(line: number, col: number | "end") {
-    setCe((c) => {
+    const place = <C extends { editor: ed.Editor }>(c: C): C => {
       const lines = c.editor.value.split("\n");
       const l = Math.max(0, Math.min(lines.length - 1, line));
       const len = lines[l]!.length;
       const start = lines.slice(0, l).reduce((n, s) => n + s.length + 1, 0);
       return { ...c, editor: { ...c.editor, cursor: start + (col === "end" ? len : Math.max(0, Math.min(len, col))) } };
-    });
+    };
+    if (overlay?.kind === "agent-edit") return setOverlay({ ...overlay, ce: place(overlay.ce) });
+    setCe(place);
   }
 
   // ------------------------------------------------------------- logs
@@ -931,6 +982,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       case "agente":
       case "agent":
         setMode("agent");
+        return true;
+      case "agentes":
+      case "agents":
+      case "perfil":
+        if (arg) setAgent(arg === "padrao" || arg === "padrão" || arg === "default" ? undefined : arg);
+        else openAgents();
         return true;
       case "modelo":
       case "model":
@@ -1059,6 +1116,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     { label: "Nova aba (outro diretório)…", detail: "/aba", run: openNewTabPrompt },
     { label: "Fechar aba", detail: "/fechar", run: () => closeTab() },
     { label: `Modo ${tab.mode === "agent" ? "CHAT (sem ferramentas)" : "AGENTE"}`, detail: "⇧tab", run: () => setMode(tab.mode === "agent" ? "chat" : "agent") },
+    { label: `Trocar agente… (atual: ${activeAgent?.name ?? "padrão"})`, detail: "^g", run: openAgents },
     { label: `Trocar modelo… (atual: ${state.defaultModel ?? "padrão"})`, detail: "/modelo", run: () => runCommand("modelo", "") },
     { label: `Esforço: ${state.effort} → ${EFFORTS[(EFFORTS.indexOf(state.effort) + 1) % EFFORTS.length]}`, detail: "/esforco", run: () => runCommand("esforco", "") },
     { label: state.details ? "Recolher etapas de processamento" : "Mostrar etapas de processamento", detail: "/detalhes", run: () => dispatch({ type: "toggle-details" }) },
@@ -1202,7 +1260,9 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   usePaste((text) => {
     const clean = text.replace(/\r\n?/g, "\n");
     if (codeEdit) return setCe((c) => ({ ...c, editor: ed.insert(c.editor, clean) }));
-    if (overlay?.kind === "prompt") {
+    if (overlay?.kind === "agent-edit") {
+      setOverlay({ ...overlay, ce: { ...overlay.ce, editor: ed.insert(overlay.ce.editor, clean) } });
+    } else if (overlay?.kind === "prompt") {
       setOverlay({ ...overlay, editor: ed.insert(overlay.editor, clean.replace(/\n/g, "")) });
     } else if (overlay?.kind === "palette") {
       setOverlay({ ...overlay, query: overlay.query + clean.replace(/\n/g, " "), index: 0 });
@@ -1238,8 +1298,37 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
     // ---- overlays
     if (overlay) {
+      if (overlay.kind === "agent-edit") {
+        if (key.escape) return openAgents();
+        if (key.ctrl && input === "s") return saveAgentFile(overlay);
+        if (key.ctrl && input === "v") {
+          void clipboardText().then((txt) => {
+            if (txt) setOverlay((o) => (o?.kind === "agent-edit" ? { ...o, ce: { ...o.ce, editor: ed.insert(o.ce.editor, txt.replace(/\r\n?/g, "\n")) } } : o));
+          });
+          return;
+        }
+        const next = codeKey(overlay.ce.editor, input, key);
+        if (next) setOverlay({ ...overlay, ce: { ...overlay.ce, editor: next } });
+        return;
+      }
       if (key.escape) return setOverlay(null);
       if (overlay.kind === "help") return setOverlay(null);
+      if (overlay.kind === "agents") {
+        const count = agents.length + 1;
+        if (key.upArrow || input === "k") return setOverlay({ ...overlay, index: Math.max(0, overlay.index - 1) });
+        if (key.downArrow || input === "j") return setOverlay({ ...overlay, index: Math.min(count - 1, overlay.index + 1) });
+        if (key.return) {
+          setOverlay(null);
+          return setAgent(overlay.index ? agents[overlay.index - 1]?.id : undefined);
+        }
+        if (input === "e") {
+          const a = agents[overlay.index - 1];
+          return a ? editAgentFile(a.path) : notice("o agente padrão não tem arquivo; crie um com n");
+        }
+        if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-agent", title: "Nome do novo agente (ex.: Revisor)", editor: ed.emptyEditor });
+        if (key.ctrl && input === "g") return setOverlay(null);
+        return;
+      }
       if (overlay.kind === "source") {
         if (input === "@" || key.return) return mentionSource(overlay.path, overlay.line);
         return;
@@ -1266,6 +1355,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
           if (err) return setOverlay({ ...overlay, error: err });
         } else if (overlay.purpose === "secret") {
           setSecret(overlay.name!, e.value);
+        } else if (overlay.purpose === "new-agent") {
+          const name = e.value.trim();
+          if (!agentId(name)) return setOverlay({ ...overlay, error: "use letras ou números no nome" });
+          const path = createAgent(name);
+          setAgentsVersion((v) => v + 1);
+          return editAgentFile(path);
         } else {
           setModel(e.value.trim() || undefined);
         }
@@ -1281,6 +1376,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
     // ---- global shortcuts
     if (key.ctrl && input === "k") return setOverlay({ kind: "palette", query: "", index: 0 });
+    if (key.ctrl && input === "g") return openAgents();
     if (key.ctrl && input === "b") return dispatch({ type: "toggle-sidebar" });
     if (key.ctrl && input === "l") return logsRef.current ? setFocus(focus === "logs" ? "input" : "logs") : void openLogs("");
     if (key.ctrl && input === "t") return cycleTheme();
@@ -1499,8 +1595,49 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
   function overlayRows(o: Overlay): Row[] {
     if (o.kind === "source") return sourceRows(o.path, o.line);
+    if (o.kind === "agent-edit") {
+      const boxW = Math.max(40, chatOuterW - 8);
+      const inner = boxW - 4;
+      const all = codeEditorRows(o.ce, inner, t, "salvar");
+      // Header and footer stay; the lines scroll to keep the cursor in view.
+      const room = Math.max(3, chatH - 7);
+      const lines = all.slice(1, -1);
+      const cur = o.ce.editor.value.slice(0, o.ce.editor.cursor).split("\n").length - 1;
+      const top = Math.max(0, Math.min(cur - Math.floor(room / 2), lines.length - room));
+      const body: Row[] = [all[0]!, ...lines.slice(top, top + room), all[all.length - 1]!];
+      body.push({ segs: [{ text: `${tildePath(o.path)}  ·  esc volta à lista`, fg: t.dim }] });
+      return boxRows(`${I.agent} agente`, body, chatOuterW, t, boxW);
+    }
     const boxW = Math.min(72, chatOuterW - 4);
     const inner = boxW - 4;
+    if (o.kind === "agents") {
+      const nameW = Math.max(6, ...agents.map((a) => a.name.length + (a.project ? 10 : 0))) + 2;
+      const items: ListItem[] = [
+        { label: `${state.agent ? "  " : "● "}${"Padrão".padEnd(nameW)}conciso e econômico`, detail: "" },
+        ...agents.map((a) => ({
+          label: `${a.id === state.agent ? "● " : "  "}${(a.name + (a.project ? " (projeto)" : "")).padEnd(nameW)}${a.description}`,
+          detail: "",
+        })),
+      ];
+      const sel = o.index ? agents[o.index - 1] : undefined;
+      const facts = sel ? [sel.model && `modelo ${sel.model}`, sel.effort && `esforço ${sel.effort}`].filter(Boolean).join(" · ") : "";
+      const body: Row[] = [
+        ...listRows(items, o.index, inner, t, Math.max(3, chatH - 10), "agentpick"),
+        blankRow(),
+        ...paragraph(sel ? tildePath(sel.path) + (facts ? `  ·  ${facts}` : "") : "Sem arquivo: o estilo conciso padrão do claude-tui.", inner, t.dim),
+        blankRow(),
+        {
+          segs: [
+            { text: " ⏎ usar ", fg: t.bg, bg: t.green, bold: true, action: `agentpick:${o.index}` },
+            { text: "  " },
+            ...(sel ? [{ text: ` ${I.edit} editar .md `, fg: t.bg, bg: t.yellow, bold: true, action: `agentedit:${o.index}` }, { text: "  " }] : []),
+            { text: ` ${I.plus} novo `, fg: t.bg, bg: t.blue, bold: true, action: "agentnew" },
+            { text: "   e editar · n novo · esc fecha", fg: t.dim },
+          ],
+        },
+      ];
+      return boxRows(`${I.agent} agentes`, body, chatOuterW, t, boxW);
+    }
     if (o.kind === "palette") {
       const body: Row[] = [
         { segs: [{ text: "❯ ", fg: t.accent }, { text: o.query, fg: t.white }, { text: "▌", fg: t.accent }] },
@@ -1517,7 +1654,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         ...inputRows({ editor: o.purpose === "secret" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
       ];
       if (o.error) body.push({ segs: [{ text: o.error, fg: t.red }] });
-      return boxRows(o.purpose === "new-tab" ? "nova aba" : o.purpose === "secret" ? "segredo" : "modelo", body, chatOuterW, t, boxW);
+      return boxRows(o.purpose === "new-tab" ? "nova aba" : o.purpose === "secret" ? "segredo" : o.purpose === "new-agent" ? "novo agente" : "modelo", body, chatOuterW, t, boxW);
     }
     const keys: [string, string][] = [
       ["⏎", "enviar"],
@@ -1532,6 +1669,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       ["^n", "nova conversa"],
       ["alt+1…9", "trocar de aba"],
       ["^k", "paleta de comandos"],
+      ["^g", "agentes (foco, analítico, tutor…)"],
       ["^b", "mostrar/ocultar painel"],
       ["^t", "trocar tema"],
       ["^q", "sair"],
@@ -1555,7 +1693,13 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     action: r.action,
   }));
   const inputFinal: Row[] = inputBox.map((r) => ({ segs: [{ text: " ", bg: t.bg }, ...withBg(r)], bg: t.bg, action: r.action }));
-  const statusFinal = [statusRow(tab, cols, t, { defaultModel: state.defaultModel, effort: state.effort, limits: state.limits, saved: state.saved })];
+  const statusFinal = [statusRow(tab, cols, t, {
+      defaultModel: activeAgent?.model ?? state.defaultModel,
+      effort: activeAgent?.effort ?? state.effort,
+      limits: state.limits,
+      saved: state.saved,
+      agent: activeAgent?.name,
+    })];
 
   // Hit map for the mouse: same geometry as the JSX below.
   const hits: Hit[] = [];
@@ -1722,7 +1866,24 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       case "cedit":
         return startCodeEdit(rest);
       case "ce":
+        if (overlay?.kind === "agent-edit") return rest === "save" ? saveAgentFile(overlay) : openAgents();
         return rest === "save" ? saveCodeEdit() : cancelCodeEdit();
+      case "agents":
+        return openAgents();
+      case "agentpick": {
+        if (overlay?.kind !== "agents") return;
+        const i = Number(rest);
+        // First click selects, a click on the selected row uses it.
+        if (i !== overlay.index) return setOverlay({ ...overlay, index: i });
+        setOverlay(null);
+        return setAgent(i ? agents[i - 1]?.id : undefined);
+      }
+      case "agentedit": {
+        const a = agents[Number(rest) - 1];
+        return a ? editAgentFile(a.path) : undefined;
+      }
+      case "agentnew":
+        return setOverlay({ kind: "prompt", purpose: "new-agent", title: "Nome do novo agente (ex.: Revisor)", editor: ed.emptyEditor });
       case "usage":
         if (tab.busy) return notice("espere a resposta terminar para ver o uso detalhado");
         return send(tab, "/usage");
@@ -1771,6 +1932,29 @@ function withBg(r: Row): Seg[] {
 }
 
 /** Shared text-editing keys for the main input and the prompt overlay. */
+/** /home/me/x → ~/x, for paths shown in the UI. */
+function tildePath(path: string): string {
+  const home = process.env.HOME ?? "";
+  return home && path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
+}
+
+/** A key in the code editor: auto-indent, tab indents, ⇧tab dedents, arrows move between lines. */
+function codeKey(e: ed.Editor, input: string, key: Parameters<Parameters<typeof useInput>[0]>[1]): ed.Editor | undefined {
+  if (key.return) {
+    const lineStart = e.value.lastIndexOf("\n", e.cursor - 1) + 1;
+    const indent = e.value.slice(lineStart).match(/^[ \t]*/)?.[0] ?? "";
+    return ed.insert(e, "\n" + indent);
+  }
+  if (key.tab && !key.shift) return ed.insert(e, "  ");
+  if (key.tab && key.shift) {
+    const lineStart = e.value.lastIndexOf("\n", e.cursor - 1) + 1;
+    const n = e.value.slice(lineStart, lineStart + 2).match(/^ {1,2}/)?.[0].length ?? 0;
+    return n ? { value: e.value.slice(0, lineStart) + e.value.slice(lineStart + n), cursor: Math.max(lineStart, e.cursor - n) } : e;
+  }
+  if (key.upArrow || key.downArrow) return ed.vertical(e, key.upArrow ? -1 : 1) ?? e;
+  return editKey(e, input, key, true);
+}
+
 function editKey(
   e: ed.Editor,
   input: string,

@@ -36,7 +36,7 @@ export function langOf(path: string): string {
  * The editor drawn inside the bubble. Every text segment carries
  * `ce:pos:<line>:<col>` so a click puts the cursor where you clicked.
  */
-export function codeEditorRows(ce: CodeEdit, cols: number, t: Theme, saveLabel: string): Row[] {
+export function codeEditorRows(ce: Omit<CodeEdit, "target">, cols: number, t: Theme, saveLabel: string): Row[] {
   const lines = ce.editor.value.split("\n");
   const before = ce.editor.value.slice(0, ce.editor.cursor);
   const curLine = before.split("\n").length - 1;

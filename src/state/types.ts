@@ -120,4 +120,6 @@ export interface AppState {
   sidebarMini?: boolean;
   /** Mask secrets and personal data before anything is sent (default on). */
   redact: boolean;
+  /** Custom agent id (agentes/<id>.md); undefined = default concise style. */
+  agent?: string;
 }

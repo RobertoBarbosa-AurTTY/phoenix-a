@@ -36,7 +36,8 @@ export type Action =
   | { type: "toggle-details" }
   | { type: "set-commands"; commands: string[] }
   | { type: "set-limits"; limits: PlanLimits }
-  | { type: "set-saved"; saved: number };
+  | { type: "set-saved"; saved: number }
+  | { type: "set-agent"; agent?: string };
 
 /** Facts gathered outside the reducer (file reads) for a session event. */
 export interface SessionExtra {
@@ -78,9 +79,9 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, tabs: [...state.tabs, action.tab], active: state.tabs.length };
     case "close-tab": {
       if (state.tabs.length <= 1) return state;
-      const tabs = state.tabs.filter((t) => t.id !== action.tabId);
       const closed = state.tabs.findIndex((t) => t.id === action.tabId);
       if (closed < 0) return state;
+      const tabs = state.tabs.filter((t) => t.id !== action.tabId);
       // Closing a tab left of the active one shifts it down; keep the same tab active.
       const active = closed < state.active ? state.active - 1 : state.active;
       return { ...state, tabs, active: Math.min(active, tabs.length - 1) };
@@ -97,6 +98,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, sidebar: true, sidebarMini: action.mini };
     case "set-effort":
       return { ...state, effort: action.effort };
+    case "set-agent":
+      return { ...state, agent: action.agent };
     case "set-default-model":
       return { ...state, defaultModel: action.model };
     case "toggle-details":
