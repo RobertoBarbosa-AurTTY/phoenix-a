@@ -7,6 +7,7 @@ import { render } from "ink";
 import { mouseFilteredStdin, term } from "./lib/terminal.js";
 import { expandHome, loadConfig } from "./lib/system.js";
 import { seedAgents } from "./lib/agents.js";
+import { seedFlows } from "./lib/flows.js";
 import { newTab } from "./state/reducer.js";
 import type { AppState } from "./state/types.js";
 import { App } from "./ui/App.js";
@@ -37,6 +38,7 @@ if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
 
 const config = await loadConfig();
 seedAgents();
+seedFlows();
 const saved = (config.tabs ?? []).filter((d) => d !== cwd && existsSync(d)).slice(0, 8);
 const tabs = [cwd, ...saved].map(newTab);
 

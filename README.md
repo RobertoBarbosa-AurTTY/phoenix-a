@@ -191,6 +191,42 @@ so a ticket left open overnight counts the night; the median keeps one of those 
 Obsidian is optional: the notes go to `~/Obsidian Vault` or `~/Documents/Obsidian Vault` when one
 exists, otherwise to `~/.local/share/claude-tui/tickets`. Set `CTUI_TICKETS` to use another folder.
 
+### Orchestration: rules and flows for every agent
+
+Define once how work must be done, and every agent follows it. Each item is a Markdown file in
+`~/.config/claude-tui/orquestracao/` (or `.claude-tui/orquestracao/` in a project, which wins
+over a global file with the same name). `quando` says when it applies:
+
+| `quando` | What happens |
+|---|---|
+| `sempre` | a **rule**: the text goes into the system prompt of every agent |
+| `ticket-finalizado`, `ticket-aberto`, `ticket-cancelado` | a **flow** that runs after that ticket event |
+| `manual` | a flow you run from the list or with `/orquestracao <name>` |
+
+A flow is a list of steps. A step starting with `$` is a command claude-tui runs itself, and the
+flow stops at the first one that fails. Any other step is an instruction Claude carries out:
+
+```markdown
+---
+name: Entrega
+description: testes, commit e push ao finalizar uma demanda
+quando: ticket-finalizado
+---
+- $ bun test
+- Faça o commit das mudanças desta demanda em Conventional Commits, em português, citando o ticket.
+- $ git push
+```
+
+When the event happens, a card appears in the chat with the steps and `▶ rodar` / `pular`;
+nothing runs until you confirm. The card shows each step as it runs. If a command fails, the
+output goes to Claude to fix the cause, and `↻ rodar de novo` continues from the step that failed.
+Consecutive instructions go to Claude as one turn. Claude is told which flows exist, so it does
+not run their steps on its own when it finishes a ticket.
+
+`/orquestracao` (or `ctrl+k` → Orquestração) lists them: `⏎` runs a flow now, `e` edits the
+`.md` in the built-in editor and `n` creates one. An example `entrega.md` comes with
+`quando: manual`; switch it to `ticket-finalizado` to turn it on.
+
 ### Logs panel and clickable stack traces
 
 `/logs <container>` follows `docker logs -f`; `/logs <command>` follows any command, such as
@@ -240,7 +276,7 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   is empty; the timer stops as soon as the conversation starts.
 - **Tabs per project directory**, restored on the next start: `alt+1…9`, `/aba <dir>`, or the `+`
   in the header; the `✕` next to a tab (or `/fechar`) closes it.
-- **Sidebar** with the directory's conversations (resumable and searchable), files in context, MCP
+- **Sidebar** with the directory's conversations (resumable and searchable; the broom clears them all, except the open one, to the trash), files in context, MCP
   servers and Claude's task list; `^b` shows or hides it.
 - **Bubbles:** yours on the right, Claude's on the left, with times. Code blocks and commands
   (Bash calls and `!` shell lines) have a copy button; for any other text, drag to select. Tool calls
@@ -347,6 +383,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/logs <container or command>` | open the logs panel |
 | `/filtro [on\|off]` | secrets and personal data filter |
 | `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
+| `/orquestracao [name]` | rules and flows for every agent; with a name, runs that flow |
 | `/tickets [todos\|on\|off]` | demand tickets panel, or turn tickets on or off |
 | `/agentes [name]` | choose an agent, or open the list to edit their `.md` |
 | `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |

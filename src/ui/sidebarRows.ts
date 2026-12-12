@@ -11,6 +11,8 @@ export interface SidebarView {
   search?: string;
   /** Index of the conversation waiting for delete confirmation. */
   confirmDelete?: number;
+  /** Asking whether to clear every conversation of the project. */
+  confirmClear?: boolean;
   /** Pending demand tickets of this project; undefined when tickets are off. */
   tickets?: Ticket[];
 }
@@ -112,14 +114,32 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
           segs: [
             { text: " " },
             { text: "CONVERSAS", fg: t.dim },
-            { text: " ".repeat(Math.max(1, inner - 9 - 8)) },
+            { text: " ".repeat(Math.max(1, inner - 9 - 11)) },
             { text: I.search, fg: t.blue, action: "search" }, { text: " busca", fg: t.dim, action: "search" },
+            { text: "  " },
+            { text: I.broom, fg: t.yellow, action: "convclear" },
           ],
           action: "search",
         },
   );
   top.push(blankRow());
 
+  if (view.confirmClear) {
+    const n = tab.conversations.filter((c) => c.id !== tab.sessionId).length;
+    const warn = t.warnBg;
+    top.push(
+      { segs: [{ text: "▌", fg: t.red, bg: warn }, ...fit([{ text: ` ${I.broom} limpar ${n} conversa${n === 1 ? "" : "s"}?`, fg: t.yellow, bold: true }], inner, warn)], bg: warn },
+      { segs: [{ text: "▌", fg: t.red, bg: warn }, ...fit([{ text: "  vão para a lixeira", fg: t.text }], inner, warn)], bg: warn },
+      {
+        segs: [
+          { text: "▌", fg: t.red, bg: warn },
+          ...fit([{ text: "  " }, { text: "[s] sim", fg: t.red, bold: true, action: "convclear-yes" }, { text: "   " }, { text: "[n] não", fg: t.text, action: "convclear-no" }], inner, warn),
+        ],
+        bg: warn,
+      },
+      blankRow(),
+    );
+  }
   const items = sidebarItems(tab, view.search);
   const listHeight = Math.max(3, height - top.length - Math.min(lower.length, height - 8) - 1);
   const perItem = 3;

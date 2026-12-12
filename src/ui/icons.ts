@@ -37,6 +37,7 @@ const nerd = {
   tools: "\u{F1064}",
   agent: "\u{F06A9}",
   ticket: "\u{F0915}",
+  broom: "\u{F00E2}",
 };
 
 const plain: typeof nerd = {
@@ -73,6 +74,7 @@ const plain: typeof nerd = {
   tools: "⚙",
   agent: "◎",
   ticket: "▭",
+  broom: "⌫",
 };
 
 export const I = process.env.CTUI_PLAIN_ICONS ? plain : nerd;

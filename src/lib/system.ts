@@ -13,7 +13,7 @@ export function gitBranch(cwd: string): Promise<string | undefined> {
 }
 
 /** Runs a `!` shell command in the tab's folder, capturing combined output. */
-export function runShell(command: string, cwd: string): Promise<{ output: string; exitCode: number }> {
+export function runShell(command: string, cwd: string, timeoutMs = 60_000): Promise<{ output: string; exitCode: number }> {
   return new Promise((done) => {
     const proc = spawn(process.env.SHELL || "sh", ["-c", command], { cwd, env: process.env });
     let output = "";
@@ -23,9 +23,9 @@ export function runShell(command: string, cwd: string): Promise<{ output: string
     proc.stdout.on("data", add);
     proc.stderr.on("data", add);
     const timer = setTimeout(() => {
-      output += "\n[tempo esgotado após 60s]";
+      output += `\n[tempo esgotado após ${Math.round(timeoutMs / 1000)}s]`;
       proc.kill("SIGKILL");
-    }, 60_000);
+    }, timeoutMs);
     proc.on("error", (e) => {
       clearTimeout(timer);
       done({ output: e.message, exitCode: 127 });

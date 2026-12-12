@@ -21,7 +21,7 @@ import {
   savedToday,
 } from "../lib/system.js";
 import { type Action, newTab, reducer, type SessionExtra } from "../state/reducer.js";
-import type { AppState, Block, Tab, ToolBlock } from "../state/types.js";
+import type { AppState, Block, FlowBlock, Tab, ToolBlock } from "../state/types.js";
 import { type Row, type Seg, blankRow, fit, width as textWidth } from "../text/segments.js";
 import { themeByName, themes } from "../theme.js";
 import { copyToClipboard } from "../lib/clipboard.js";
@@ -37,6 +37,7 @@ import { buildChat } from "../view/chatRows.js";
 import { type Point, type Selection, highlightSegs, selectedCols, selectionText } from "../view/selection.js";
 import { type CodeEdit, codeBlockAt, codeEditorRows, langOf, replaceCodeBlock } from "../view/codeEdit.js";
 import { type Agent, agentId, createAgent, loadAgents } from "../lib/agents.js";
+import { type Flow, type FlowTrigger, TRIGGER_LABEL, createFlow, flowsPrompt, loadFlows } from "../lib/flows.js";
 import { TICKETS_PROMPT, type Ticket, type TicketStatus, formatDuration, listTickets, openTicket, parseWhen, shortWhen, ticketStats, ticketsDir, updateTicket } from "../lib/tickets.js";
 import type { DiffInfo } from "../state/types.js";
 import {
@@ -60,13 +61,15 @@ type Overlay =
   | { kind: "palette"; query: string; index: number }
   | { kind: "help" }
   | { kind: "source"; path: string; line: number }
-  | { kind: "prompt"; purpose: "new-tab" | "model" | "secret" | "new-agent" | "new-ticket" | "ticket-result"; ticket?: number; status?: TicketStatus; title: string; editor: ed.Editor; error?: string; name?: string }
+  | { kind: "prompt"; purpose: "new-tab" | "model" | "secret" | "new-agent" | "new-ticket" | "ticket-result" | "new-flow"; ticket?: number; status?: TicketStatus; title: string; editor: ed.Editor; error?: string; name?: string }
   /** Agent picker: index 0 is the default style, then loadAgents order. */
   | { kind: "agents"; index: number }
   /** Tickets of the current project; `all` also shows finished and cancelled ones. */
   | { kind: "tickets"; index: number; all: boolean }
   /** A .md file (agent or ticket) open in the code editor; esc goes back to its list. */
-  | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string; back: "agents" | "tickets" };
+  | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string; back: "agents" | "tickets" | "flows" }
+  /** Orchestration flows: run a manual one, edit or create. */
+  | { kind: "flows"; index: number };
 
 interface Command {
   name: string;
@@ -81,6 +84,7 @@ const LOCAL_COMMANDS: Command[] = [
   { name: "agente", description: "modo AGENTE: lê, edita e roda comandos" },
   { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },
   { name: "tickets", description: "tickets de demanda no Obsidian: pendentes, finalizar, cancelar · /tickets on|off" },
+  { name: "orquestracao", description: "regras e fluxos para todo agente (ex.: ao finalizar → testes → commit → push)" },
   { name: "modelo", description: "troca o modelo (ex.: /modelo sonnet)" },
   { name: "segredo", description: "informa uma senha/token num popup, sem passar pelo chat (ex.: /segredo DB_SENHA)" },
   { name: "esforco", description: "nível de raciocínio: low (econômico), medium, high" },
@@ -178,6 +182,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const [editingPermission, setEditingPermission] = useState(false);
   const [sidebarCursor, setSidebarCursor] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState<number | undefined>(undefined);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [search, setSearch] = useState<string | undefined>(undefined);
   const [selectedTool, setSelectedTool] = useState<string | undefined>(undefined);
   const [scroll, setScroll] = useState(0);
@@ -200,6 +205,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   const [agentsVersion, setAgentsVersion] = useState(0);
   /** Bumped when tickets may have changed (Claude's tools, a turn ending, an edit here). */
   const [ticketsVersion, setTicketsVersion] = useState(0);
+  const [flowsVersion, setFlowsVersion] = useState(0);
+  /** Hooks onEvent (a stable callback) calls into the current render: ticket events and turn ends. */
+  const flowRef = useRef<{ ticketEvent: (tabId: string, text: string) => void; turnEnd: (tabId: string, ok: boolean) => void }>({
+    ticketEvent: () => {},
+    turnEnd: () => {},
+  });
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => new Set());
   const toggleGroup = (action: string) =>
     setExpandedGroups((prev) => {
@@ -337,6 +348,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       const tool = current.blocks.find((b): b is ToolBlock => b.kind === "tool" && b.id === event.toolUseId);
       if (tool?.snapshot) extra.after = { [tool.id]: readOrNull(tool.snapshot.path) };
       if (tool?.name.startsWith("mcp__triagem__")) savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
+      if (tool?.name.startsWith("mcp__tickets__")) flowRef.current.ticketEvent(tabId, event.text);
     }
     dispatch({ type: "session", tabId, event, extra });
     if (event.type === "limits") {
@@ -349,8 +361,10 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
     if (event.type === "result") {
       refreshTab(current);
+      flowRef.current.turnEnd(tabId, !event.isError);
       setTimeout(() => flushQueue(tabId), 0);
     }
+    if (event.type === "exit" && event.error) flowRef.current.turnEnd(tabId, false);
     if (event.type === "exit" && sessions.current.get(tabId) === session && !session.running) {
       sessions.current.delete(tabId);
       setTimeout(() => flushQueue(tabId), 0);
@@ -432,7 +446,11 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         model: target.modelOverride ?? agent?.model ?? app.defaultModel,
         effort: agent?.effort ?? app.effort,
         chatMode: target.mode === "chat",
-        appendSystemPrompt: (agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT) + (app.tickets ? `\n\n${TICKETS_PROMPT}` : ""),
+        appendSystemPrompt: [
+          agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT,
+          app.tickets ? TICKETS_PROMPT : "",
+          flowsPrompt(loadFlows(target.cwd)),
+        ].filter(Boolean).join("\n\n"),
         tickets: app.tickets,
         protectSecrets: app.redact,
       });
@@ -552,7 +570,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
 
   const setAgent = (id: string | undefined) => {
     if (tab.busy) return notice("espere a resposta terminar antes de trocar o agente");
-    const agent = id ? agents.find((a) => a.id === id) : undefined;
+    const agent = id ? loadAgents(tab.cwd).find((a) => a.id === id) : undefined;
     if (id && !agent) return notice(`agente "${id}" não encontrado · /agentes lista os disponíveis`, "error");
     dispatch({ type: "set-agent", agent: agent?.id });
     restartIdleSessions();
@@ -560,12 +578,13 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   };
 
   const openAgents = () => {
+    setAgentsVersion((v) => v + 1);
     const current = activeAgent ? agents.indexOf(activeAgent) + 1 : 0;
     setOverlay({ kind: "agents", index: current });
   };
 
   /** Opens an agent or ticket note in the editor; esc returns to `back`. */
-  const editAgentFile = (path: string, back: "agents" | "tickets" = "agents") => {
+  const editAgentFile = (path: string, back: "agents" | "tickets" | "flows" = "agents") => {
     let text = "";
     try {
       text = readFileSync(path, "utf8");
@@ -585,6 +604,13 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       writeFileSync(o.path, o.ce.editor.value);
     } catch (err) {
       return notice(`não consegui salvar ${o.path}: ${(err as Error).message}`, "error");
+    }
+    if (o.back === "flows") {
+      setFlowsVersion((v) => v + 1);
+      // Always-rules and the flow summary live in the system prompt: idle sessions restart.
+      restartIdleSessions();
+      notice(`${I.save} ${basename(o.path)} salvo · vale a partir da próxima mensagem`);
+      return setOverlay({ kind: "flows", index: Math.max(0, loadFlows(tab.cwd).findIndex((f) => f.path === o.path)) });
     }
     if (o.back === "tickets") {
       setTicketsVersion((v) => v + 1);
@@ -620,6 +646,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     notice(`${I.ticket} #${ticket.id} ${ticket.title} → ${status}`);
     // Claude learns about it with the next message, so it does not reopen or redo the work.
     dispatch({ type: "add-context", tabId: tab.id, text: `[O usuário marcou o ticket #${ticket.id} "${ticket.title}" como ${status}${result ? `: ${result}` : ""}.]` });
+    raiseTrigger(tab.id, `ticket-${status}` as FlowTrigger, ticket);
   };
 
   /** Finishing or cancelling asks for the one-line solution or reason (optional). */
@@ -634,6 +661,162 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
           title: `#${ticket.id} ${status === "finalizado" ? "solução" : "motivo do cancelamento"} em uma frase (vazio = sem)`,
           editor: ed.setText(ticket.result),
         });
+
+  // ------------------------------------------------------ orchestration
+
+  const flows = useMemo(() => loadFlows(tab.cwd), [tab.cwd, flowsVersion]);
+  /** Flows waiting for the current turn to end before asking. */
+  const pendingTriggers = useRef(new Map<string, Omit<FlowBlock, "id">[]>());
+  /** A flow step Claude is working on: resolved when the turn ends. */
+  const turnWaiters = useRef(new Map<string, (ok: boolean) => void>());
+  /** Tabs with a flow running; triggers there are ignored so a flow cannot fire itself. */
+  const flowRunning = useRef(new Set<string>());
+
+  /** Queues an "ask" card for every flow on this trigger; shown when the tab is idle. */
+  function raiseTrigger(tabId: string, trigger: FlowTrigger, ticket?: { id: number; title: string }) {
+    if (flowRunning.current.has(tabId)) return;
+    const target = findTab(tabId);
+    if (!target) return;
+    const matching = loadFlows(target.cwd).filter((f) => f.trigger === trigger && f.steps.length);
+    if (!matching.length) return;
+    const list = pendingTriggers.current.get(tabId) ?? [];
+    for (const f of matching) list.push(flowCard(f, ticket ? `ticket #${ticket.id} ${trigger.slice(7)}` : TRIGGER_LABEL[trigger], ticket));
+    pendingTriggers.current.set(tabId, list);
+    if (!target.busy) flushTriggers(tabId);
+  }
+
+  function flowCard(f: Flow, reason: string, ticket?: { id: number; title: string }): Omit<FlowBlock, "id"> {
+    return {
+      kind: "flow",
+      flowId: f.id,
+      name: f.name,
+      reason,
+      ticket: ticket ? { id: ticket.id, title: ticket.title } : undefined,
+      state: "ask",
+      steps: f.steps.map((st) => ({ text: st.text, shell: st.shell, status: "pending" })),
+    };
+  }
+
+  function flushTriggers(tabId: string) {
+    const list = pendingTriggers.current.get(tabId);
+    if (!list?.length) return;
+    pendingTriggers.current.delete(tabId);
+    for (const block of list) dispatch({ type: "add-flow", tabId, block });
+    const target = findTab(tabId);
+    if (target) notify(`claude-tui · ${target.name}`, `Orquestração aguardando: ${list.map((b) => b.name).join(", ")}`);
+  }
+
+  flowRef.current.ticketEvent = (tabId, text) => {
+    const m = text.match(/^ticket #(\d+) (aberto|→ (finalizado|cancelado|pendente))/);
+    if (!m) return;
+    const id = Number(m[1]);
+    const status = m[3] ?? "aberto";
+    if (status === "pendente") return;
+    const ticket = listTickets().find((x) => x.id === id);
+    raiseTrigger(tabId, `ticket-${status}` as FlowTrigger, ticket ? { id, title: ticket.title } : { id, title: "" });
+  };
+
+  flowRef.current.turnEnd = (tabId, ok) => {
+    const waiter = turnWaiters.current.get(tabId);
+    if (waiter) {
+      turnWaiters.current.delete(tabId);
+      setTimeout(() => waiter(ok), 0);
+      return;
+    }
+    setTimeout(() => flushTriggers(tabId), 0);
+  };
+
+  const flowBlock = (tabId: string, id: string) =>
+    findTab(tabId)?.blocks.find((b): b is FlowBlock => b.kind === "flow" && b.id === id);
+
+  /** Runs the steps from the first one not done: `$` steps here, the rest by Claude. */
+  async function runFlow(tabId: string, id: string) {
+    const target = findTab(tabId);
+    const b = flowBlock(tabId, id);
+    if (!target || !b) return;
+    if (target.busy) return notice("espere a resposta terminar para rodar a orquestração");
+    if (flowRunning.current.has(tabId)) return notice("já há uma orquestração rodando nesta aba");
+    flowRunning.current.add(tabId);
+    const steps = b.steps.map((st) => (st.status === "ok" ? st : { ...st, status: "pending" as const, output: undefined }));
+    const patch = (p: Partial<FlowBlock>) => dispatch({ type: "patch-flow", tabId, id, patch: p });
+    const setStep = (i: number, st: Partial<FlowBlock["steps"][number]>) => {
+      steps[i] = { ...steps[i]!, ...st };
+      patch({ steps: [...steps] });
+    };
+    patch({ state: "running", steps: [...steps] });
+    const tag = `orquestração "${b.name}"${b.ticket ? ` · ticket #${b.ticket.id}${b.ticket.title ? ` ${b.ticket.title}` : ""}` : ""}`;
+    try {
+      let i = steps.findIndex((st) => st.status !== "ok");
+      while (i >= 0 && i < steps.length) {
+        const step = steps[i]!;
+        if (step.shell) {
+          setStep(i, { status: "running" });
+          const { output, exitCode } = await runShell(step.text, target.cwd, 10 * 60_000);
+          const tail = output.slice(-4000);
+          if (exitCode !== 0) {
+            setStep(i, { status: "fail", output: tail });
+            patch({ state: "failed" });
+            // The failure goes to Claude to fix; the user reruns the flow from this step.
+            const fresh = findTab(tabId);
+            if (fresh) {
+              send(
+                fresh,
+                `[${tag}] o passo \`$ ${step.text}\` falhou (código ${exitCode}). Corrija a causa e não rode os passos seguintes; eu rodo a orquestração de novo depois.\n\`\`\`\n${tail.slice(-3000)}\n\`\`\``,
+              );
+            }
+            return;
+          }
+          setStep(i, { status: "ok", output: tail });
+          i++;
+          continue;
+        }
+        // Consecutive instructions go to Claude together, as one turn.
+        let j = i;
+        while (j < steps.length && !steps[j]!.shell) j++;
+        for (let k = i; k < j; k++) setStep(k, { status: "running" });
+        const list = steps.slice(i, j).map((st, k) => `${i + k + 1}. ${st.text}`).join("\n");
+        const fresh = findTab(tabId);
+        if (!fresh) return;
+        const done = new Promise<boolean>((resolve) => turnWaiters.current.set(tabId, resolve));
+        send(fresh, `[${tag} · passo${j - i > 1 ? "s" : ""} ${i + 1}${j - i > 1 ? `–${j}` : ""} de ${steps.length}]\n${list}\nFaça só isso e responda em uma linha. Se não for possível, diga por quê.`);
+        const ok = await done;
+        for (let k = i; k < j; k++) setStep(k, { status: ok ? "ok" : "fail" });
+        if (!ok) {
+          patch({ state: "failed" });
+          return;
+        }
+        i = j;
+      }
+      patch({ state: "done" });
+      notice(`${I.check} orquestração "${b.name}" concluída`);
+    } finally {
+      flowRunning.current.delete(tabId);
+    }
+  }
+
+  const skipFlow = (tabId: string, id: string) => {
+    const b = flowBlock(tabId, id);
+    if (!b) return;
+    dispatch({ type: "patch-flow", tabId, id, patch: { state: "skipped", steps: b.steps.map((st) => (st.status === "ok" ? st : { ...st, status: "skipped" })) } });
+  };
+
+  /** /orquestracao <id>, or ⏎ in the list: a manual run starts right away. */
+  const runFlowNow = (f: Flow) => {
+    if (tab.busy) return notice("espere a resposta terminar para rodar a orquestração");
+    if (!f.steps.length) return notice(`"${f.name}" não tem passos${f.trigger === "sempre" ? ": é uma regra que vale sempre, vai no prompt de todo agente" : ""}`);
+    dispatch({ type: "add-flow", tabId: tab.id, block: { ...flowCard(f, "manual"), state: "running" } });
+    // The block id is assigned by the reducer; run it once it is in the state.
+    setTimeout(() => {
+      const added = [...(findTab(tab.id)?.blocks ?? [])].reverse().find((b): b is FlowBlock => b.kind === "flow" && b.flowId === f.id);
+      if (added) void runFlow(tab.id, added.id);
+    }, 0);
+  };
+
+  // Re-read the folder: files may have been added or edited outside claude-tui.
+  const openFlows = () => {
+    setFlowsVersion((v) => v + 1);
+    setOverlay({ kind: "flows", index: 0 });
+  };
 
   const cycleTheme = () => {
     const i = themes.findIndex((x) => x.name === state.theme);
@@ -1019,6 +1202,23 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     });
   }
 
+  /** Moves every conversation of the project to the trash, except the one open now. */
+  function clearConversations() {
+    setConfirmClear(false);
+    const target = tab;
+    const items = target.conversations.filter((c) => c.id !== target.sessionId);
+    if (!items.length) return notice("não há conversas para limpar");
+    const targets = items.flatMap((c) => [c.file, c.file.replace(/\.jsonl$/, "")]).filter((p) => existsSync(p));
+    const proc = spawn("gio", ["trash", ...targets], { stdio: "ignore" });
+    proc.on("error", () => notice("não consegui limpar: o comando gio não está disponível", "error"));
+    proc.on("close", (code) => {
+      if (code !== 0) notice("algumas conversas não foram para a lixeira", "error");
+      else notice(`${I.broom} ${items.length} conversa${items.length === 1 ? "" : "s"} foram para a lixeira`);
+      setSidebarCursor(0);
+      refreshTab(target);
+    });
+  }
+
   const runCommand = (name: string, arg: string): boolean => {
     switch (name) {
       case "nova":
@@ -1039,6 +1239,18 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         if (arg) setAgent(arg === "padrao" || arg === "padrão" || arg === "default" ? undefined : arg);
         else openAgents();
         return true;
+      case "orquestracao":
+      case "orquestração":
+      case "orq": {
+        if (!arg) {
+          openFlows();
+          return true;
+        }
+        const f = loadFlows(tab.cwd).find((x) => x.id === arg || x.name.toLowerCase() === arg.toLowerCase());
+        if (f) runFlowNow(f);
+        else notice(`orquestração "${arg}" não encontrada · /orquestracao lista as disponíveis`, "error");
+        return true;
+      }
       case "tickets":
       case "ticket":
         if (arg === "on" || arg === "off") {
@@ -1174,6 +1386,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     { label: "Nova aba (outro diretório)…", detail: "/aba", run: openNewTabPrompt },
     { label: "Fechar aba", detail: "/fechar", run: () => closeTab() },
     { label: `Modo ${tab.mode === "agent" ? "CHAT (sem ferramentas)" : "AGENTE"}`, detail: "⇧tab", run: () => setMode(tab.mode === "agent" ? "chat" : "agent") },
+    { label: `Orquestração (${flows.length})`, detail: "/orquestracao", run: openFlows },
     { label: `Tickets de demanda (${pendingTickets.length} pendentes)`, detail: "/tickets", run: () => openTickets() },
     { label: `Trocar agente… (atual: ${activeAgent?.name ?? "padrão"})`, detail: "^g", run: openAgents },
     { label: `Trocar modelo… (atual: ${state.defaultModel ?? "padrão"})`, detail: "/modelo", run: () => runCommand("modelo", "") },
@@ -1358,7 +1571,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     // ---- overlays
     if (overlay) {
       if (overlay.kind === "agent-edit") {
-        if (key.escape) return overlay.back === "tickets" ? openTickets() : openAgents();
+        if (key.escape) return overlay.back === "tickets" ? openTickets() : overlay.back === "flows" ? openFlows() : openAgents();
         if (key.ctrl && input === "s") return saveAgentFile(overlay);
         if (key.ctrl && input === "v") {
           void clipboardText().then((txt) => {
@@ -1372,6 +1585,19 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       }
       if (key.escape) return setOverlay(null);
       if (overlay.kind === "help") return setOverlay(null);
+      if (overlay.kind === "flows") {
+        if (key.upArrow || input === "k") return setOverlay({ ...overlay, index: Math.max(0, overlay.index - 1) });
+        if (key.downArrow || input === "j") return setOverlay({ ...overlay, index: Math.min(flows.length - 1, overlay.index + 1) });
+        if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-flow", title: "Nome da orquestração (ex.: Entrega)", editor: ed.emptyEditor });
+        const f = flows[overlay.index];
+        if (!f) return;
+        if (input === "e") return editAgentFile(f.path, "flows");
+        if (key.return) {
+          setOverlay(null);
+          return runFlowNow(f);
+        }
+        return;
+      }
       if (overlay.kind === "tickets") {
         const list = ticketsShown(overlay.all);
         const sel = list[overlay.index];
@@ -1428,6 +1654,13 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
           if (err) return setOverlay({ ...overlay, error: err });
         } else if (overlay.purpose === "secret") {
           setSecret(overlay.name!, e.value);
+        } else if (overlay.purpose === "new-flow") {
+          const name = e.value.trim();
+          const id = agentId(name);
+          if (!id) return setOverlay({ ...overlay, error: "use letras ou números no nome" });
+          const path = createFlow(id, name);
+          setFlowsVersion((v) => v + 1);
+          return editAgentFile(path, "flows");
         } else if (overlay.purpose === "new-ticket") {
           const title = e.value.trim();
           if (!title) return setOverlay({ ...overlay, error: "dê um título à demanda" });
@@ -1525,11 +1758,16 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       }
       return;
     }
+    if (confirmClear) {
+      if (input === "s" || input === "y" || key.return) return clearConversations();
+      return setConfirmClear(false);
+    }
     if (confirmDelete !== undefined) {
       if (input === "s" || input === "y" || key.return) return deleteConversation(confirmDelete);
       return setConfirmDelete(undefined);
     }
     if (input === "d" || key.delete) return sidebarCursor > 0 ? setConfirmDelete(sidebarCursor) : undefined;
+    if (input === "L") return setConfirmClear(true);
     if (key.escape) return setFocus("input");
     if (key.upArrow || input === "k") return setSidebarCursor((c) => Math.max(0, c - 1));
     if (key.downArrow || input === "j") return setSidebarCursor((c) => Math.min(items.length - 1, c + 1));
@@ -1615,7 +1853,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     ? []
     : state.sidebarMini
       ? buildMiniSidebar(tab, middleH, t)
-      : buildSidebar(tab, { focused: focus === "sidebar", cursor: sidebarCursor, search, confirmDelete, tickets: state.tickets ? pendingTickets : undefined }, sidebarW, middleH, t);
+      : buildSidebar(tab, { focused: focus === "sidebar", cursor: sidebarCursor, search, confirmDelete, confirmClear, tickets: state.tickets ? pendingTickets : undefined }, sidebarW, middleH, t);
 
   let visible: Row[];
   // Layout row shown at the top of the chat pane (screen row 3).
@@ -1690,10 +1928,39 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       const top = Math.max(0, Math.min(cur - Math.floor(room / 2), lines.length - room));
       const body: Row[] = [all[0]!, ...lines.slice(top, top + room), all[all.length - 1]!];
       body.push({ segs: [{ text: `${tildePath(o.path)}  ·  esc volta à lista`, fg: t.dim }] });
-      return boxRows(o.back === "tickets" ? `${I.ticket} ticket` : `${I.agent} agente`, body, chatOuterW, t, boxW);
+      return boxRows(o.back === "tickets" ? `${I.ticket} ticket` : o.back === "flows" ? `${I.tools} orquestração` : `${I.agent} agente`, body, chatOuterW, t, boxW);
     }
     const boxW = Math.min(72, chatOuterW - 4);
     const inner = boxW - 4;
+    if (o.kind === "flows") {
+      const nameW = Math.max(6, ...flows.map((f) => f.name.length + (f.project ? 10 : 0))) + 2;
+      const items: ListItem[] = flows.map((f) => ({
+        label: `${(f.name + (f.project ? " (projeto)" : "")).padEnd(nameW)}${f.description}`,
+        detail: TRIGGER_LABEL[f.trigger].replace(" (regra para todo agente)", ""),
+      }));
+      const sel = flows[o.index];
+      const body: Row[] = [...listRows(items, o.index, inner, t, Math.max(3, chatH - 16), "flowpick")];
+      if (!flows.length) body.push(...paragraph("Nenhuma orquestração ainda. Crie uma com n.", inner, t.dim));
+      body.push(blankRow());
+      if (sel) {
+        body.push({ segs: [{ text: `quando: ${TRIGGER_LABEL[sel.trigger]}`, fg: sel.trigger === "manual" ? t.dim : t.yellow }] });
+        if (sel.trigger === "sempre") body.push(...paragraph(sel.body.split("\n").slice(0, 6).join(" · "), inner, t.text));
+        for (const st of sel.steps.slice(0, 8)) {
+          body.push({ segs: [{ text: "  " }, ...(st.shell ? [{ text: "$ ", fg: t.yellow }, { text: st.text, fg: t.text }] : [{ text: `› ${st.text}`, fg: t.text, italic: true }])] });
+        }
+        body.push(...paragraph(tildePath(sel.path), inner, t.dim), blankRow());
+        body.push({
+          segs: [
+            ...(sel.steps.length && sel.trigger !== "sempre" ? [{ text: " ▶ rodar agora ", fg: t.bg, bg: t.green, bold: true, action: `flowrun:${o.index}` }, { text: "  " }] : []),
+            { text: ` ${I.edit} editar .md `, fg: t.bg, bg: t.yellow, bold: true, action: `flowedit:${o.index}` },
+            { text: "  " },
+            { text: ` ${I.plus} nova `, fg: t.bg, bg: t.blue, bold: true, action: "flownew" },
+          ],
+        });
+      }
+      body.push({ segs: [{ text: "⏎ roda · e edita · n nova · $ = comando, texto = instrução pro Claude", fg: t.dim }] });
+      return boxRows(`${I.tools} orquestração`, body, chatOuterW, t, boxW);
+    }
     if (o.kind === "tickets") {
       const list = ticketsShown(o.all);
       /** Resolution time of the project's delivered tickets. */
@@ -1812,7 +2079,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         ...inputRows({ editor: o.purpose === "secret" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
       ];
       if (o.error) body.push({ segs: [{ text: o.error, fg: t.red }] });
-      return boxRows(o.purpose === "new-tab" ? "nova aba" : o.purpose === "secret" ? "segredo" : o.purpose === "new-agent" ? "novo agente" : o.purpose === "new-ticket" ? "novo ticket" : o.purpose === "ticket-result" ? "ticket" : "modelo", body, chatOuterW, t, boxW);
+      return boxRows(o.purpose === "new-tab" ? "nova aba" : o.purpose === "secret" ? "segredo" : o.purpose === "new-agent" ? "novo agente" : o.purpose === "new-flow" ? "nova orquestração" : o.purpose === "new-ticket" ? "novo ticket" : o.purpose === "ticket-result" ? "ticket" : "modelo", body, chatOuterW, t, boxW);
     }
     const keys: [string, string][] = [
       ["⏎", "enviar"],
@@ -1829,6 +2096,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       ["^k", "paleta de comandos"],
       ["^g", "agentes (foco, analítico, tutor…)"],
       ["/tickets", "demandas: finalizar, cancelar, reabrir"],
+      ["/orquestracao", "regras e fluxos para todo agente"],
       ["^b", "mostrar/ocultar painel"],
       ["^t", "trocar tema"],
       ["^q", "sair"],
@@ -2043,6 +2311,39 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       }
       case "tickets":
         return openTickets();
+      case "flow": {
+        const [verb, id] = [rest.slice(0, rest.indexOf(":")), rest.slice(rest.indexOf(":") + 1)];
+        if (verb === "skip") return skipFlow(tab.id, id);
+        return void runFlow(tab.id, id);
+      }
+      case "flowpick": {
+        if (overlay?.kind !== "flows") return;
+        const i = Number(rest);
+        if (i !== overlay.index) return setOverlay({ ...overlay, index: i });
+        const f = flows[i];
+        if (!f) return;
+        if (f.trigger === "sempre" || !f.steps.length) return editAgentFile(f.path, "flows");
+        setOverlay(null);
+        return runFlowNow(f);
+      }
+      case "flowrun": {
+        const f = flows[Number(rest)];
+        setOverlay(null);
+        return f ? runFlowNow(f) : undefined;
+      }
+      case "flowedit": {
+        const f = flows[Number(rest)];
+        return f ? editAgentFile(f.path, "flows") : undefined;
+      }
+      case "convclear":
+        setFocus("sidebar");
+        return setConfirmClear(true);
+      case "convclear-yes":
+        return clearConversations();
+      case "convclear-no":
+        return setConfirmClear(false);
+      case "flownew":
+        return setOverlay({ kind: "prompt", purpose: "new-flow", title: "Nome da orquestração (ex.: Entrega)", editor: ed.emptyEditor });
       case "ticketopen": {
         const x = allTickets.find((y) => y.id === Number(rest));
         if (!x) return;

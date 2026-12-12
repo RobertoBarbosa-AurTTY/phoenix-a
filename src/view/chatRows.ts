@@ -4,7 +4,7 @@ import { linkify } from "../lib/sourceRefs.js";
 import { codeBlockRows, copyStore, markdownRows } from "../text/markdown.js";
 import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows, wrapSegs } from "../text/segments.js";
 import type { Theme } from "../theme.js";
-import type { Block, DiffInfo, Permission, Tab, ToolBlock } from "../state/types.js";
+import type { Block, DiffInfo, FlowBlock, FlowStep, Permission, Tab, ToolBlock } from "../state/types.js";
 import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
 import { MASCOT_WIDTH, mascotLines } from "./mascot.js";
 
@@ -408,7 +408,66 @@ function renderBlock(block: Block, ctx: Ctx): Row[] {
     }
     case "tool":
       return toolRows(block, ctx);
+    case "flow":
+      return flowRows(block, ctx);
   }
+}
+
+// ------------------------------------------------------- orchestration
+
+function flowRows(b: FlowBlock, ctx: Ctx): Row[] {
+  const { t, cols } = ctx;
+  const bg = t.toolBg;
+  const stateLabel: Record<FlowBlock["state"], [string, string]> = {
+    ask: ["aguardando você", t.yellow],
+    running: ["rodando…", t.accent],
+    done: [`${I.check} concluída`, t.green],
+    failed: [`${I.error} parou com erro`, t.red],
+    skipped: ["pulada", t.dim],
+  };
+  const [label, color] = stateLabel[b.state];
+  const rows: Row[] = [
+    alignRight(
+      {
+        segs: [
+          { text: ` ${I.tools} `, fg: t.purple, bold: true },
+          { text: "orquestração ", fg: t.dim },
+          { text: b.name, fg: t.white, bold: true },
+          { text: `  ·  ${b.reason}`, fg: t.dim },
+          ...rightMeta(label, color),
+        ],
+        bg,
+      },
+      cols,
+    ),
+  ];
+  const icon: Record<FlowStep["status"], [string, string]> = {
+    pending: [I.todo, t.dim],
+    running: [I.progress, t.yellow],
+    ok: [I.done, t.green],
+    fail: [I.error, t.red],
+    skipped: ["–", t.dim],
+  };
+  for (const step of b.steps) {
+    const [ic, fg] = icon[step.status];
+    const text: Seg[] = step.shell
+      ? [{ text: "$ ", fg: t.yellow }, { text: step.text, fg: step.status === "pending" ? t.text : fg }]
+      : [{ text: step.text, fg: step.status === "pending" ? t.text : fg, italic: true }];
+    rows.push(...wrapRows(text, cols - 2, { first: [{ text: `   ${ic} `, fg }], rest: [{ text: "     " }] }).map((r) => ({ ...r, bg })));
+    if (step.status === "fail" && step.output) rows.push(...outputRows(step.output.split("\n").slice(-12).join("\n"), ctx, 12));
+  }
+  const buttons: Seg[] = [];
+  if (b.state === "ask") {
+    buttons.push(
+      { text: " ▶ rodar ", fg: t.bg, bg: t.green, bold: true, action: `flow:run:${b.id}` },
+      { text: "  " },
+      { text: " pular ", fg: t.text, bg: t.line, action: `flow:skip:${b.id}` },
+    );
+  } else if (b.state === "failed") {
+    buttons.push({ text: " ↻ rodar de novo do passo que falhou ", fg: t.bg, bg: t.yellow, bold: true, action: `flow:retry:${b.id}` });
+  }
+  if (buttons.length) rows.push({ segs: [{ text: "   " }, ...buttons], bg });
+  return rows;
 }
 
 // ---------------------------------------------------------------- tools

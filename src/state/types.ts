@@ -37,7 +37,31 @@ export type Block =
       undone?: boolean;
     }
   | { kind: "shell"; id: string; command: string; output: string; exitCode: number }
-  | { kind: "notice"; id: string; text: string; tone: "info" | "error" };
+  | { kind: "notice"; id: string; text: string; tone: "info" | "error" }
+  | FlowBlock;
+
+export type FlowStepStatus = "pending" | "running" | "ok" | "fail" | "skipped";
+
+export interface FlowStep {
+  text: string;
+  shell: boolean;
+  status: FlowStepStatus;
+  /** Output tail of a shell step. */
+  output?: string;
+}
+
+/** An orchestration run in the chat: asks first, then shows each step's progress. */
+export interface FlowBlock {
+  kind: "flow";
+  id: string;
+  flowId: string;
+  name: string;
+  /** What fired it, e.g. "ticket #3 finalizado" or "manual". */
+  reason: string;
+  ticket?: { id: number; title: string };
+  state: "ask" | "running" | "done" | "failed" | "skipped";
+  steps: FlowStep[];
+}
 
 export type ToolBlock = Extract<Block, { kind: "tool" }>;
 

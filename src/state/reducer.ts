@@ -1,6 +1,6 @@
 import { basename, isAbsolute, relative } from "node:path";
 import type { PlanLimits, SessionEvent } from "../claude/session.js";
-import type { AppState, Block, Conversation, DiffInfo, Mode, QueuedMessage, Snapshot, Tab, Task, ToolBlock } from "./types.js";
+import type { AppState, Block, FlowBlock, Conversation, DiffInfo, Mode, QueuedMessage, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
 
 export type Action =
@@ -38,7 +38,9 @@ export type Action =
   | { type: "set-limits"; limits: PlanLimits }
   | { type: "set-saved"; saved: number }
   | { type: "set-agent"; agent?: string }
-  | { type: "set-tickets"; on: boolean };
+  | { type: "set-tickets"; on: boolean }
+  | { type: "add-flow"; tabId: string; block: Omit<FlowBlock, "id"> }
+  | { type: "patch-flow"; tabId: string; id: string; patch: Partial<FlowBlock> };
 
 /** Facts gathered outside the reducer (file reads) for a session event. */
 export interface SessionExtra {
@@ -146,6 +148,10 @@ function tabReducer(tab: Tab, action: Action): Tab {
           `Saída de \`${action.command}\` (código ${action.exitCode}):\n\`\`\`\n${action.output.slice(-8000)}\n\`\`\``,
         ],
       };
+    case "add-flow":
+      return { ...tab, blocks: [...tab.blocks, { ...action.block, id: nextId() }] };
+    case "patch-flow":
+      return { ...tab, blocks: tab.blocks.map((b) => (b.kind === "flow" && b.id === action.id ? { ...b, ...action.patch } : b)) };
     case "notice":
       return { ...tab, blocks: [...tab.blocks, { kind: "notice", id: nextId(), text: action.text, tone: action.tone }] };
     case "load-conversation":
