@@ -15,6 +15,8 @@ export function headerRows(state: AppState, cols: number, t: Theme, frame: strin
     const active = i === state.active;
     const busy = tab.permission && !active ? ` ${I.alert}` : tab.busy && !active ? ` ${frame}` : tab.unread && !active ? " ●" : "";
     segs.push({ text: `[${i + 1}] ${tab.name}${busy}`, fg: active ? t.white : t.dim, bold: active, action: `tab:${i}` });
+    // Close button, only when there is another tab to fall back to.
+    if (state.tabs.length > 1) segs.push({ text: " " }, { text: I.close, fg: active ? t.red : t.dim, action: `tabclose:${i}` });
     segs.push({ text: "   " });
   });
   segs.push({ text: ` ${I.plus} `, fg: t.green, action: "newtab" });

@@ -79,7 +79,11 @@ export function reducer(state: AppState, action: Action): AppState {
     case "close-tab": {
       if (state.tabs.length <= 1) return state;
       const tabs = state.tabs.filter((t) => t.id !== action.tabId);
-      return { ...state, tabs, active: Math.min(state.active, tabs.length - 1) };
+      const closed = state.tabs.findIndex((t) => t.id === action.tabId);
+      if (closed < 0) return state;
+      // Closing a tab left of the active one shifts it down; keep the same tab active.
+      const active = closed < state.active ? state.active - 1 : state.active;
+      return { ...state, tabs, active: Math.min(active, tabs.length - 1) };
     }
     case "set-active":
       return action.index >= 0 && action.index < state.tabs.length ? { ...state, active: action.index } : state;

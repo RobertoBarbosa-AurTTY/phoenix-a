@@ -100,10 +100,8 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
           segs: [
             { text: " " },
             { text: "CONVERSAS", fg: t.dim },
-            { text: " ".repeat(Math.max(1, inner - 9 - 11)) },
+            { text: " ".repeat(Math.max(1, inner - 9 - 8)) },
             { text: I.search, fg: t.blue, action: "search" }, { text: " busca", fg: t.dim, action: "search" },
-            { text: "  " },
-            { text: I.collapse, fg: t.accent, action: "sidebar-mini" },
           ],
           action: "search",
         },

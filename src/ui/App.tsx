@@ -560,11 +560,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     return undefined;
   };
 
-  const closeTab = () => {
+  const closeTab = (target: Tab = tab) => {
     if (state.tabs.length <= 1) return notice("esta é a única aba aberta");
-    stopSession(tab.id);
-    dispatch({ type: "close-tab", tabId: tab.id });
-    setEditor(ed.emptyEditor);
+    stopSession(target.id);
+    dispatch({ type: "close-tab", tabId: target.id });
+    // The input draft belongs to the active tab; keep it when closing another one.
+    if (target.id === tab.id) setEditor(ed.emptyEditor);
   };
 
   const quit = () => {
@@ -1055,9 +1056,8 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       detail: "/filtro",
       run: () => void runCommand("filtro", ""),
     },
-    { label: state.sidebarMini ? "Expandir painel lateral" : "Minimizar painel lateral", detail: "[", run: () => dispatch({ type: "set-sidebar-mini", mini: !state.sidebarMini }) },
     { label: "Nova aba (outro diretório)…", detail: "/aba", run: openNewTabPrompt },
-    { label: "Fechar aba", detail: "/fechar", run: closeTab },
+    { label: "Fechar aba", detail: "/fechar", run: () => closeTab() },
     { label: `Modo ${tab.mode === "agent" ? "CHAT (sem ferramentas)" : "AGENTE"}`, detail: "⇧tab", run: () => setMode(tab.mode === "agent" ? "chat" : "agent") },
     { label: `Trocar modelo… (atual: ${state.defaultModel ?? "padrão"})`, detail: "/modelo", run: () => runCommand("modelo", "") },
     { label: `Esforço: ${state.effort} → ${EFFORTS[(EFFORTS.indexOf(state.effort) + 1) % EFFORTS.length]}`, detail: "/esforco", run: () => runCommand("esforco", "") },
@@ -1350,7 +1350,6 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
       return setConfirmDelete(undefined);
     }
     if (input === "d" || key.delete) return sidebarCursor > 0 ? setConfirmDelete(sidebarCursor) : undefined;
-    if (input === "[" || input === "«") return dispatch({ type: "set-sidebar-mini", mini: true });
     if (key.escape) return setFocus("input");
     if (key.upArrow || input === "k") return setSidebarCursor((c) => Math.max(0, c - 1));
     if (key.downArrow || input === "j") return setSidebarCursor((c) => Math.min(items.length - 1, c + 1));
@@ -1624,6 +1623,10 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
     switch (kind) {
       case "tab":
         return switchTab(Number(rest));
+      case "tabclose": {
+        const target = state.tabs[Number(rest)];
+        return target ? closeTab(target) : undefined;
+      }
       case "newtab":
         return openNewTabPrompt();
       case "help":
@@ -1649,9 +1652,6 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
         return setFocus("input");
       case "bottom":
         return setScroll(0);
-      case "sidebar-mini":
-        setFocus("input");
-        return dispatch({ type: "set-sidebar-mini", mini: true });
       case "sidebar-expand":
         return dispatch({ type: "set-sidebar-mini", mini: false });
       case "convdel":

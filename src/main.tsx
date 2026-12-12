@@ -43,7 +43,8 @@ const initial: AppState = {
   active: 0,
   theme: config.theme ?? "onyx",
   sidebar: config.sidebar ?? true,
-  sidebarMini: config.sidebarMini ?? false,
+  // The minimized strip has no way in any more (ctrl+b only shows/hides), so never start in it.
+  sidebarMini: false,
   redact: config.redact ?? true,
   // Economical defaults: Sonnet, low effort, folded processing details.
   defaultModel: config.model ?? "sonnet",

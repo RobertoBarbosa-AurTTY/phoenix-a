@@ -171,10 +171,9 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
 - **Welcome screen** with a small animated mascot that breathes, blinks and waves while the chat
   is empty; the timer stops as soon as the conversation starts.
 - **Tabs per project directory**, restored on the next start: `alt+1…9`, `/aba <dir>`, or the `+`
-  in the header.
+  in the header; the `✕` next to a tab (or `/fechar`) closes it.
 - **Sidebar** with the directory's conversations (resumable and searchable), files in context, MCP
-  servers and Claude's task list. `«` minimizes it to an icon strip, where a plug turns green when
-  every MCP server is connected or red when one failed; `^b` hides it.
+  servers and Claude's task list; `^b` shows or hides it.
 - **Bubbles:** yours on the right, Claude's on the left, with times. Code blocks and commands
   (Bash calls and `!` shell lines) have a copy button; for any other text, drag to select. Tool calls
   fold into one line (`▸ 4 ações · Read ×3 · Edit ✓ 41s`); the diff of a pending edit always shows.
@@ -258,7 +257,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `ctrl+l` | open or focus the logs panel |
 | `ctrl+k` | command palette |
 | `ctrl+n` | new conversation |
-| `ctrl+b` | show or hide the sidebar (`[` in the sidebar minimizes it) |
+| `ctrl+b` | show or hide the sidebar |
 | `ctrl+t` | change theme |
 | `alt+1…9` | switch tab |
 | `pgup` / `pgdn` | scroll the chat |
