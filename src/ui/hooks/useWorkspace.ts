@@ -12,9 +12,10 @@ import { restoreTurn } from "../../claude/edits.js";
 import { loadConversation } from "../../claude/history.js";
 import { addSecret } from "../../lib/redact.js";
 import { shortPath } from "../../lib/sourceRefs.js";
-import { expandHome, saveConfig, tildePath } from "../../lib/system.js";
+import { expandHome, saveConfig, shortModel, tildePath } from "../../lib/system.js";
 import { ticketsDir } from "../../lib/tickets.js";
 import { newTab } from "../../state/reducer.js";
+import { normalizeModelId } from "../../providers/deepseek.js";
 import { acpProviderFor, sessionAgent } from "../../providers/index.js";
 import type { Tab } from "../../state/types.js";
 import { themes } from "../../theme.js";
@@ -204,13 +205,17 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
    */
   const setModel = (model: string | undefined) => {
     if (tab.busy) return notice("espere a resposta terminar antes de trocar o modelo");
-    const next = model ?? state.defaultModel;
+    const raw = model?.trim();
+    if (raw && raw.toLowerCase().replace(/\s+/g, "-") === "deepclaude") {
+      return notice("use /modelo deepclaude pro ou /modelo deepclaude flash", "error");
+    }
+    const next = raw ? normalizeModelId(raw) : state.defaultModel;
     const from = sessionAgent(tab.sessionId);
     const to = acpProviderFor(next)?.agent;
     // Only this tab changes: the default (what new tabs open with) stays put.
     dispatch({ type: "set-model", tabId: tab.id, model: next });
     stopSession(tab.id);
-    notice(`modelo desta aba: ${next ?? "padrão do Claude Code"} (vale a partir da próxima mensagem)`);
+    notice(`modelo desta aba: ${next ? shortModel(next) : "padrão do Claude Code"} (vale a partir da próxima mensagem)`);
     // Claude, Grok and Copilot cannot resume each other's conversations.
     if (tab.sessionId && from !== to) {
       const name = (agent: typeof from) => (agent ? acpProviderFor(agent)!.label : "Claude");

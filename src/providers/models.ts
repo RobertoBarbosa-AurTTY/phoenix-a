@@ -22,8 +22,8 @@ export const MODEL_CHOICES: ModelChoice[] = [
   { id: "haiku", label: "Haiku", group: "Claude", detail: "rápido e econômico" },
   { id: "grok", label: "Grok", group: "Grok", detail: "modelo padrão do Grok Build · plano Grok" },
   { id: "copilot", label: "Copilot", group: "Copilot", detail: "modelo padrão do Copilot · plano Copilot" },
-  { id: "deepseek", label: "DeepSeek Flash", group: "DeepSeek", detail: "barato e rápido · API paga por uso" },
-  { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", group: "DeepSeek", detail: "mais capaz · API paga por uso" },
+  { id: "deepclaude-pro", label: "DeepClaude Pro", group: "DeepSeek", detail: "V4 Pro no Claude Code · API paga por uso" },
+  { id: "deepclaude-flash", label: "DeepClaude Flash", group: "DeepSeek", detail: "Flash no Claude Code · API paga por uso" },
   { id: "free", label: "DeepSeek Free", group: "Free", detail: "DeepSeek V4.1 Flash pelo SandBase · grátis" },
 ];
 

@@ -187,6 +187,8 @@ export function relativeTime(ms: number): string {
 
 export function shortModel(model: string | undefined): string {
   if (!model) return "padrão";
+  if (model === "deepclaude-pro") return "deepclaude pro";
+  if (model === "deepclaude-flash") return "deepclaude flash";
   return model
     .replace(/^claude-/, "")
     .replace(/\[.*\]$/, "")

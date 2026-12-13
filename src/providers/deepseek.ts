@@ -11,17 +11,37 @@ import { dirname, join } from "node:path";
 import { configDir } from "../lib/system.js";
 
 const BASE_URL = "https://api.deepseek.com/anthropic";
-/** What plain `deepseek` uses: DeepSeek's cheap, fast model. */
+/** API id for `/modelo deepclaude flash`. */
 export const DEEPSEEK_DEFAULT = "deepseek-flash";
+/** API id for `/modelo deepclaude pro`. */
+export const DEEPCLAUDE_PRO = "deepseek-v4-pro";
 
-/** `deepseek` (default model) or a DeepSeek model name such as `deepseek-v4-pro`. */
+const deepclaudeKey = (model: string) => model.trim().toLowerCase().replace(/\s+/g, "-");
+
+/** `deepclaude pro`, `deepclaude flash`, the old `deepseek` name, or a raw DeepSeek model id. */
 export function isDeepseekModel(model: string | undefined): boolean {
-  return !!model && (model === "deepseek" || model.startsWith("deepseek-"));
+  if (!model) return false;
+  const id = deepclaudeKey(model);
+  return id === "deepclaude-pro" || id === "deepclaude-flash" || id === "deepseek" || id.startsWith("deepseek-");
+}
+
+/**
+ * Model id stored on the tab. Accepts the spaced form (`deepclaude pro`) and the old names.
+ * Bare `deepclaude` is returned unchanged so the command can ask which tier.
+ */
+export function normalizeModelId(model: string): string {
+  const id = deepclaudeKey(model);
+  if (id === "deepclaude-pro" || id === "deepseek-v4-pro") return "deepclaude-pro";
+  if (id === "deepclaude-flash" || id === "deepseek" || id === "deepseek-flash") return "deepclaude-flash";
+  return model.trim();
 }
 
 /** The model name sent to the API. */
 export function deepseekModel(model: string): string {
-  return model === "deepseek" ? DEEPSEEK_DEFAULT : model;
+  const id = normalizeModelId(model);
+  if (id === "deepclaude-pro") return DEEPCLAUDE_PRO;
+  if (id === "deepclaude-flash") return DEEPSEEK_DEFAULT;
+  return model;
 }
 
 export function deepseekKeyPath(): string {
@@ -54,7 +74,7 @@ export function deepseekEnv(model: string, key: string): NodeJS.ProcessEnv {
     ANTHROPIC_MODEL: name,
     ANTHROPIC_DEFAULT_OPUS_MODEL: name,
     ANTHROPIC_DEFAULT_SONNET_MODEL: name,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: DEEPSEEK_DEFAULT,
+    ANTHROPIC_DEFAULT_HAIKU_MODEL: name,
     CLAUDE_CODE_SUBAGENT_MODEL: name,
   };
   delete env.ANTHROPIC_API_KEY;

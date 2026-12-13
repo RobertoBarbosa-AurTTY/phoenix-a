@@ -158,7 +158,7 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
         core.notice(`chave do DeepSeek salva em ${tildePath(deepseekKeyPath())} (só você lê)`);
         // Opened from the model picker: switch to the chosen DeepSeek model right away.
         if (o.name) ws.setModel(o.name);
-        else core.notice("escolha o DeepSeek em /modelo para usar nesta aba");
+        else core.notice("escolha DeepClaude Pro ou DeepClaude Flash em /modelo para usar nesta aba");
       });
       return;
     }
