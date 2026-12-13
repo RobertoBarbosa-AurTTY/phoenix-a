@@ -222,3 +222,10 @@ tombstone) and `machines`, created on first use.
 - `maquinas:` in a flow's frontmatter limits where it runs (`flowRunsOn`). `/sync`, `/sync nome <x>`;
   `⟳` in the status bar (red "offline" on failure).
 - The `-pooler` endpoint is PgBouncer: queries run with `prepare: false`.
+- `SyncEngine` takes its folders, state file and store as `SyncEnv`; `lib/syncStore.ts` has the
+  Postgres store and an in-memory one. `lib/sync.test.ts` runs two machines against one memory
+  store (no network, no real config, no desktop trash).
+
+## Tests
+
+`bun test`: `lib/sync.test.ts`, `lib/usage.test.ts`.

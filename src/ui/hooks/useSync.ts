@@ -7,7 +7,9 @@
  * Neon suspends the database when idle, so there is no constant polling.
  */
 import { useEffect, useRef, useState } from "react";
-import { SYNCED_SETTINGS, type SyncedSettings, localFilesChanged, machineNamed, noteLocalSettings, runSync, syncConfigured, syncInfo, setMachineName } from "../../lib/sync.js";
+import { SYNCED_SETTINGS, type SyncedSettings, defaultEngine, syncConfigured } from "../../lib/sync.js";
+
+const engine = () => defaultEngine();
 import { relativeTime } from "../../lib/system.js";
 import type { AppState } from "../../state/types.js";
 import type { Agents } from "./useAgents.js";
@@ -53,7 +55,7 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
     running.current = true;
     setStatus("running");
     try {
-      const r = await runSync(pick(stateRef.current));
+      const r = await engine().sync(pick(stateRef.current));
       lastRemote.current = Date.now();
       setError(undefined);
       setStatus("idle");
@@ -70,7 +72,7 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
       if (r.pulled.orquestracao) d.flows.reloadFlows();
       if (r.pulled.tickets) d.tickets.reloadTickets();
       const pulled = r.pulled.agentes + r.pulled.orquestracao + r.pulled.tickets;
-      const peer = syncInfo().peer?.machine;
+      const peer = engine().info().peer?.machine;
       if (settings.length || pulled) {
         const what = [
           settings.length ? `configuração (${settings.map((k) => LABEL[k] ?? k).join(", ")})` : "",
@@ -102,8 +104,8 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
   };
 
   const statusText = (pushed?: number) => {
-    const info = syncInfo();
-    const parts = [`⟳ este computador: ${info.machine}${machineNamed() ? "" : " (nome do sistema; /sync nome trabalho muda)"}`];
+    const info = engine().info();
+    const parts = [`⟳ este computador: ${info.machine}${engine().machineNamed() ? "" : " (nome do sistema; /sync nome trabalho muda)"}`];
     if (pushed) parts.push(`${pushed} alteração(ões) enviada(s)`);
     if (info.lastSync) parts.push(`último sync ${ago(info.lastSync)}`);
     if (info.peer) parts.push(`última alteração de outro PC: ${info.peer.machine} ${ago(info.peer.at)}`);
@@ -114,9 +116,9 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
   function syncCommand(arg: string) {
     const m = arg.match(/^nome\s+(.+)$/);
     if (m) {
-      const err = setMachineName(m[1]!);
+      const err = engine().setMachineName(m[1]!);
       if (err) return notice(`nome inválido: ${err}`, "error");
-      notice(`⟳ este computador agora se chama "${syncInfo().machine}" no sync`);
+      notice(`⟳ este computador agora se chama "${engine().info().machine}" no sync`);
       return void sync();
     }
     if (arg) return notice("use: /sync (sincroniza agora) · /sync nome <trabalho|pessoal|facul>", "error");
@@ -128,7 +130,7 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
     void sync();
     const timer = setInterval(() => {
       if (!syncConfigured() || running.current) return;
-      if (localFilesChanged()) return void sync();
+      if (engine().localChanged()) return void sync();
       if (view.windowFocused.current && Date.now() - lastRemote.current > REMOTE_EVERY) void sync();
     }, LOCAL_CHECK);
     return () => {
@@ -139,7 +141,7 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
 
   // A synced setting changed here: send it a moment later (several changes go together).
   useEffect(() => {
-    if (!noteLocalSettings(pick(state))) return;
+    if (!engine().noteLocalSettings(pick(state))) return;
     clearTimeout(debounce.current);
     debounce.current = setTimeout(() => void sync(), 3000);
   }, SYNCED_SETTINGS.map((k) => state[k]));
