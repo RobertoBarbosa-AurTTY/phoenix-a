@@ -1,0 +1,91 @@
+/** The tickets panel: pending/all filter, delivery-time stats, the list and the selected ticket. */
+import { basename } from "node:path";
+import { I } from "../icons.js";
+import { type TicketStatus, type Ticket, formatDuration, parseWhen, shortWhen, ticketStats } from "../../lib/tickets.js";
+import { type Row, blankRow } from "../../text/segments.js";
+import { boxRows, paragraph } from "../chrome.js";
+import { type OverlayContext, boxWidths } from "./context.js";
+
+/** The tickets the panel lists: pending only, or every ticket of the project. */
+export const ticketsShown = (ctx: Pick<OverlayContext, "projectTickets" | "pendingTickets">, all: boolean): Ticket[] =>
+  all ? ctx.projectTickets : ctx.pendingTickets;
+
+export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): Row[] {
+  const { t, chatH, chatOuterW, projectTickets, pendingTickets, project } = ctx;
+  const { boxW, inner } = boxWidths(ctx);
+  const list = ticketsShown(ctx, all);
+  /** Resolution time of the project's delivered tickets. */
+  const statsRow = (): Row => {
+    const st = ticketStats(projectTickets);
+    if (!st.delivered) return { segs: [{ text: `${I.gauge} tempo de entrega: nenhum ticket finalizado ainda`, fg: t.dim }] };
+    return {
+      segs: [
+        { text: `${I.gauge} média `, fg: t.dim },
+        { text: formatDuration(st.average!), fg: t.green, bold: true },
+        { text: "  ·  mediana ", fg: t.dim },
+        { text: formatDuration(st.median!), fg: t.green, bold: true },
+        { text: `  ·  ${st.delivered} entregue${st.delivered > 1 ? "s" : ""}  ·  ${pendingTickets.length} pendente${pendingTickets.length === 1 ? "" : "s"}`, fg: t.dim },
+      ],
+    };
+  };
+  const color = (st: TicketStatus) => (st === "finalizado" ? t.green : st === "cancelado" ? t.dim : t.yellow);
+  const rows: Row[] = list
+    .slice(Math.max(0, Math.min(index - (chatH - 14) + 1, list.length - (chatH - 13))))
+    .slice(0, Math.max(3, chatH - 13))
+    .map((x) => {
+      const i = list.indexOf(x);
+      const sel = i === index;
+      const bg = sel ? t.selected : undefined;
+      return {
+        segs: [
+          { text: sel ? "▸ " : "  ", fg: t.accent },
+          { text: `#${String(x.id).padEnd(4)}`, fg: t.dim },
+          { text: x.status.padEnd(11), fg: color(x.status) },
+          { text: (x.minutes !== undefined ? formatDuration(x.minutes) : "").padEnd(12), fg: t.dim },
+          { text: x.title, fg: sel ? t.white : t.text },
+        ],
+        bg,
+        action: `ticketpick:${i}`,
+      };
+    });
+  const sel = list[index];
+  const body: Row[] = [
+    {
+      segs: [
+        { text: all ? "  pendentes " : " ● pendentes ", fg: all ? t.dim : t.white, bold: !all, action: "ticketfilter:0" },
+        { text: all ? " ● todos " : "  todos ", fg: all ? t.white : t.dim, bold: all, action: "ticketfilter:1" },
+        { text: `   ${project}`, fg: t.dim },
+      ],
+    },
+    statsRow(),
+    { segs: [{ text: "─".repeat(inner), fg: t.line }] },
+    ...rows,
+  ];
+  if (!list.length) body.push(...paragraph(all ? "Nenhum ticket neste projeto ainda." : "Nenhuma demanda pendente. O Claude abre um ticket quando você pede um trabalho.", inner, t.dim));
+  body.push(blankRow());
+  if (sel) {
+    if (sel.scope) body.push(...paragraph(`Escopo: ${sel.scope}`, inner, t.text));
+    if (sel.result) body.push(...paragraph(`${sel.status === "cancelado" ? "Motivo" : "Solução"}: ${sel.result}`, inner, color(sel.status)));
+    const opened = parseWhen(sel.created);
+    const when =
+      sel.status === "finalizado" && sel.delivered
+        ? `aberto ${shortWhen(sel.created)} · entregue ${shortWhen(sel.delivered)}${sel.minutes !== undefined ? ` (${formatDuration(sel.minutes)})` : ""}`
+        : sel.status === "pendente" && opened
+          ? `aberto ${shortWhen(sel.created)} · há ${formatDuration(Math.max(0, Math.round((Date.now() - opened.getTime()) / 60_000)))}`
+          : `aberto ${shortWhen(sel.created)} · ${sel.status} ${shortWhen(sel.updated)}`;
+    body.push(...paragraph(`${when} · ${basename(sel.path)}`, inner, t.dim), blankRow());
+    body.push({
+      segs: [
+        { text: ` ${I.done} finalizar `, fg: t.bg, bg: t.green, bold: true, action: "ticketset:finalizado" },
+        { text: " " },
+        { text: ` ${I.close} cancelar `, fg: t.bg, bg: t.red, bold: true, action: "ticketset:cancelado" },
+        { text: " " },
+        { text: ` ${I.todo} pendente `, fg: t.bg, bg: t.yellow, bold: true, action: "ticketset:pendente" },
+        { text: " " },
+        { text: ` ${I.edit} nota `, fg: t.bg, bg: t.blue, bold: true, action: "ticketedit" },
+      ],
+    });
+  }
+  body.push({ segs: [{ text: "f finaliza · c cancela · p reabre · ⏎ nota · n novo · tab filtro", fg: t.dim }] });
+  return boxRows(`${I.ticket} tickets`, body, chatOuterW, t, boxW);
+}

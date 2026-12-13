@@ -1,0 +1,263 @@
+/**
+ * The backend side of each tab: one Claude Code or ACP (Grok/Copilot) session
+ * per tab, started on the first message and restarted (resuming the same
+ * conversation) when settings change.
+ *
+ * Owns: starting/stopping sessions, sending messages (with the LGPD filter and
+ * queued context), the message queue, permission answers, and turning session
+ * events into reducer actions plus desktop notifications.
+ *
+ * Other features react to session events through `listeners` (tickets and
+ * orchestration register there), so this hook does not depend on them.
+ */
+import { appendFileSync } from "node:fs";
+import { type MutableRefObject, useCallback, useEffect, useRef } from "react";
+import { computeDiff } from "../../claude/diff.js";
+import { editedPath, readOrNull } from "../../claude/edits.js";
+import { listConversations } from "../../claude/history.js";
+import { titleSession } from "../../claude/titles.js";
+import { ClaudeSession, type SessionEvent, type UserContent } from "../../claude/session.js";
+import { loadAgents } from "../../lib/agents.js";
+import { flowsPrompt, loadFlows } from "../../lib/flows.js";
+import type { ImageAttachment } from "../../lib/image.js";
+import { notify } from "../../lib/notify.js";
+import { redact } from "../../lib/redact.js";
+import { CONCISE_PROMPT, UI_PROMPT, gitBranch, hasClaudeMd, savedToday } from "../../lib/system.js";
+import { TICKETS_PROMPT } from "../../lib/tickets.js";
+import { grokUsage, isGrokModel } from "../../providers/grok.js";
+import { acpProviderFor, newAcpSession, sessionAgent } from "../../providers/index.js";
+import { type SessionExtra, tabModel } from "../../state/reducer.js";
+import type { Tab, ToolBlock } from "../../state/types.js";
+import type { Session } from "../app/types.js";
+import * as ed from "../editor.js";
+import { I } from "../icons.js";
+import type { AppCore } from "./useAppCore.js";
+import type { ViewState } from "./useViewState.js";
+
+/** Hooks other features plug into; called from session events. */
+export interface SessionListeners {
+  /** A turn or tool finished: tickets may have changed on disk. */
+  ticketsChanged: () => void;
+  /** The tickets MCP reported something (its tool result text). */
+  ticketEvent: (tabId: string, text: string) => void;
+  /** A turn ended, successfully or not. */
+  turnEnd: (tabId: string, ok: boolean) => void;
+}
+
+const debug = (data: unknown) => {
+  if (process.env.CTUI_DEBUG) appendFileSync(process.env.CTUI_DEBUG, JSON.stringify(data) + "\n");
+};
+
+export function useSessions(core: AppCore, view: ViewState, listeners: MutableRefObject<SessionListeners>) {
+  const { dispatch, stateRef, findTab, tab, state } = core;
+  const sessions = useRef(new Map<string, Session>());
+
+  /** Reloads what the sidebar shows for a tab: saved conversations, git branch, CLAUDE.md. */
+  const refreshTab = useCallback((target: Tab) => {
+    listConversations(target.cwd).then((list) => dispatch({ type: "set-conversations", tabId: target.id, list }));
+    gitBranch(target.cwd).then((branch) => dispatch({ type: "set-branch", tabId: target.id, branch }));
+    if (hasClaudeMd(target.cwd) && !target.contextFiles.includes("CLAUDE.md")) {
+      dispatch({ type: "set-context-files", tabId: target.id, files: ["CLAUDE.md", ...target.contextFiles] });
+    }
+  }, []);
+
+  /** Tells you, outside the window or tab, that Claude finished or is waiting on you. */
+  function attention(target: Tab, event: SessionEvent) {
+    const app = stateRef.current;
+    const looking = view.windowFocused.current && app.tabs[app.active]?.id === target.id;
+    if (event.type === "result" || event.type === "permission") debug({ attention: event.type, looking });
+    if (looking) return;
+    if (event.type === "permission") {
+      const what = typeof event.input.file_path === "string" ? event.input.file_path.split("/").pop() : event.description ?? "";
+      notify(`Phoenix A · ${target.name}`, `Pedindo permissão: ${event.toolName} ${what}`.trim(), true);
+      dispatch({ type: "set-unread", tabId: target.id, unread: true });
+    } else if (event.type === "result") {
+      const last = [...target.blocks].reverse().find((b) => b.kind === "text");
+      const line = last && last.kind === "text" ? last.text.replace(/[#*`>|]/g, "").trim().split("\n")[0] ?? "" : "";
+      notify(`Phoenix A · ${target.name}`, event.isError ? "Terminou com erro" : line || "Resposta pronta");
+      dispatch({ type: "set-unread", tabId: target.id, unread: true });
+    } else if (event.type === "exit" && event.error) {
+      notify(`Phoenix A · ${target.name}`, `Erro: ${event.error}`, true);
+    }
+  }
+
+  /** The tab's session, starting a new one (resuming its conversation) if none is running. */
+  const getSession = (target: Tab): Session => {
+    let s = sessions.current.get(target.id);
+    if (!s || !s.running) {
+      s?.stop();
+      const app = stateRef.current;
+      // Read the agent file now, so edits saved since the last start apply.
+      const agent = app.agent ? loadAgents(target.cwd).find((a) => a.id === app.agent) : undefined;
+      const model = tabModel(target, app, agent?.model);
+      const acp = acpProviderFor(model);
+      const session = acp
+        ? newAcpSession(acp, { cwd: target.cwd, model, resume: target.sessionId })
+        : new ClaudeSession({
+            cwd: target.cwd,
+            // A Grok or Copilot conversation id means nothing to Claude: it starts its own.
+            resume: sessionAgent(target.sessionId) ? undefined : target.sessionId,
+            model,
+            effort: agent?.effort ?? app.effort,
+            chatMode: target.mode === "chat",
+            appendSystemPrompt: [
+              agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT,
+              app.tickets ? TICKETS_PROMPT : "",
+              flowsPrompt(loadFlows(target.cwd)),
+            ].filter(Boolean).join("\n\n"),
+            tickets: app.tickets,
+            protectSecrets: app.redact,
+          });
+      session.subscribe((e) => onEvent(target.id, session, e));
+      sessions.current.set(target.id, session);
+      s = session;
+    }
+    return s;
+  };
+
+  const stopSession = (tabId: string) => {
+    sessions.current.get(tabId)?.stop();
+    sessions.current.delete(tabId);
+  };
+
+  /** Session settings changed: idle sessions restart (resuming) on their next message. */
+  const restartIdleSessions = () => {
+    for (const x of stateRef.current.tabs) if (!x.busy) stopSession(x.id);
+  };
+
+  const stopAll = () => {
+    for (const s of sessions.current.values()) s.stop();
+  };
+
+  /** Sends a message: queued context first, secrets masked, images as content blocks. */
+  const send = (target: Tab, text: string, images: ImageAttachment[] = []) => {
+    let full = target.pendingContext.length ? `${target.pendingContext.join("\n\n")}\n\n${text}` : text;
+    if (stateRef.current.redact) {
+      const r = redact(full, target.cwd);
+      full = r.text;
+      if (r.count) core.notice(`${I.shield} ${r.count} dado(s) sensível(is) mascarado(s) antes de enviar · /filtro para desligar`, "info", target.id);
+    }
+    dispatch({ type: "send", tabId: target.id, text, images: images.length ? images.map((i) => i.thumb) : undefined });
+    view.setScroll(0);
+    const content: UserContent = images.length
+      ? [
+          ...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mime, data: i.data } })),
+          ...(full.trim() ? [{ type: "text" as const, text: full }] : []),
+        ]
+      : full;
+    getSession(target).send(content);
+  };
+
+  /** Sends the next queued message of an idle tab. */
+  function flushQueue(tabId: string) {
+    const target = findTab(tabId);
+    if (!target || target.busy || target.queue.length === 0) return;
+    const [next] = target.queue;
+    dispatch({ type: "dequeue", tabId });
+    send(target, next!.text, next!.images);
+  }
+
+  /** Stops the running turn of a tab (esc / ctrl+c). */
+  const interrupt = (tabId: string) => sessions.current.get(tabId)?.interrupt();
+
+  /** Answers the active tab's permission request; `updatedInput` carries your edits. */
+  const answerPermission = (choice: "allow" | "always" | "deny", updatedInput?: Record<string, unknown>) => {
+    const p = tab.permission;
+    const s = sessions.current.get(tab.id);
+    if (!p || !s) return;
+    if (choice === "deny") {
+      s.respond(p.requestId, { behavior: "deny", message: "O usuário recusou esta ação." });
+      dispatch({ type: "permission-done", tabId: tab.id, allowed: false });
+    } else {
+      s.respond(p.requestId, { behavior: "allow", updatedInput: updatedInput ?? p.input });
+      dispatch({ type: "permission-done", tabId: tab.id, allowed: true, always: choice === "always" ? p.toolName : undefined });
+    }
+    view.setEditor(view.drafts.current.get(`${tab.id}:before-edit`) ?? ed.emptyEditor);
+  };
+
+  // Session callbacks are subscribed once per session; they reach the current
+  // render's functions through this ref instead of closing over stale ones.
+  const latest = useRef({ attention, send, flushQueue, refreshTab });
+  latest.current = { attention, send, flushQueue, refreshTab };
+
+  const onEvent = useCallback((tabId: string, session: Session, event: SessionEvent) => {
+    const current = findTab(tabId);
+    if (!current) return;
+    const { attention, refreshTab } = latest.current;
+    if (event.type === "result" || event.type === "tool-result") listeners.current.ticketsChanged();
+
+    if (event.type === "permission" && current.alwaysAllow.includes(event.toolName)) {
+      session.respond(event.requestId, { behavior: "allow", updatedInput: event.input });
+      return;
+    }
+    attention(current, event);
+    // Snapshots and diffs are taken before the edit runs, so the turn can be undone.
+    const extra: SessionExtra = {};
+    if (event.type === "assistant") {
+      for (const c of event.content) {
+        if (c.type !== "tool_use") continue;
+        const tu = c as { id: string; name: string; input: Record<string, unknown> };
+        const diff = computeDiff(current.cwd, tu.name, tu.input ?? {});
+        if (diff) (extra.diffs ??= {})[tu.id] = diff;
+        const path = editedPath(current.cwd, tu.name, tu.input ?? {});
+        if (path) (extra.snapshots ??= {})[tu.id] = { path, before: readOrNull(path) };
+      }
+    }
+    if (event.type === "tool-result" && !event.isError) {
+      const tool = current.blocks.find((b): b is ToolBlock => b.kind === "tool" && b.id === event.toolUseId);
+      if (tool?.snapshot) extra.after = { [tool.id]: readOrNull(tool.snapshot.path) };
+      if (tool?.name.startsWith("mcp__triagem__")) savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
+      if (tool?.name.startsWith("mcp__tickets__")) listeners.current.ticketEvent(tabId, event.text);
+    }
+    dispatch({ type: "session", tabId, event, extra });
+    if (event.type === "limits") {
+      dispatch({ type: "set-limits", limits: event.limits });
+      return;
+    }
+    // Grok and Copilot offer no slash commands here; an empty list must not wipe Claude's.
+    if (event.type === "init" && event.slashCommands.length && event.slashCommands.join() !== stateRef.current.commands.join()) {
+      dispatch({ type: "set-commands", commands: event.slashCommands });
+    }
+
+    if (event.type === "result") {
+      refreshTab(current);
+      // Claude Code does not name `claude -p` sessions: ask Haiku for a title from the conversation.
+      if (!event.isError && event.sessionId && !sessionAgent(event.sessionId)) {
+        void titleSession(current.cwd, event.sessionId).then((titled) => titled && latest.current.refreshTab(current));
+      }
+      listeners.current.turnEnd(tabId, !event.isError);
+      setTimeout(() => latest.current.flushQueue(tabId), 0);
+    }
+    if (event.type === "exit" && event.error) listeners.current.turnEnd(tabId, false);
+    if (event.type === "exit" && sessions.current.get(tabId) === session && !session.running) {
+      sessions.current.delete(tabId);
+      setTimeout(() => latest.current.flushQueue(tabId), 0);
+    }
+  }, []);
+
+  // ---- effects
+
+  // Load the sidebar of every tab; stop every backend on unmount.
+  useEffect(() => {
+    for (const x of stateRef.current.tabs) refreshTab(x);
+    const all = sessions.current;
+    return () => {
+      for (const s of all.values()) s.stop();
+    };
+  }, [refreshTab]);
+
+  // Tokens saved today by the triagem MCP, for the status bar.
+  useEffect(() => {
+    savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
+  }, []);
+
+  // With Grok as the active tab's model, the usage bar shows its weekly pool from the start.
+  const activeModel = tabModel(tab, state);
+  useEffect(() => {
+    if (isGrokModel(activeModel)) grokUsage().then((limits) => limits && dispatch({ type: "set-limits", limits }));
+  }, [activeModel]);
+
+  return { sessions, refreshTab, getSession, stopSession, restartIdleSessions, stopAll, send, flushQueue, interrupt, answerPermission };
+}
+
+export type Sessions = ReturnType<typeof useSessions>;

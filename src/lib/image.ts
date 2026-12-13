@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 
 /** A pasted image: what goes to Claude plus a tiny preview for the chat. */
 export interface ImageAttachment {
@@ -68,11 +69,25 @@ async function prepare(raw: Buffer, mime: string): Promise<ImageAttachment | und
   return { mime: type, data: data.toString("base64"), width, height, bytes: data.length, thumb };
 }
 
-async function makeThumb(data: Buffer, width: number, height: number): Promise<ImageThumb> {
-  const cols = 36;
+/** A preview of an image file (for images the agent shows in its answer); undefined if unreadable. */
+export async function thumbFromFile(path: string, cols = 48, maxRows = 14): Promise<ImageThumb | undefined> {
+  let data: Buffer;
+  try {
+    data = await readFile(path);
+  } catch {
+    return undefined;
+  }
+  const size = (await run("magick", ["identify", "-format", "%w %h", "-"], data))?.toString().trim().split(/\s+/);
+  const width = Number(size?.[0]) || 0;
+  const height = Number(size?.[1]) || 0;
+  if (!width || !height) return undefined;
+  return makeThumb(data, width, height, cols, maxRows);
+}
+
+async function makeThumb(data: Buffer, width: number, height: number, cols = 36, maxRows = 12): Promise<ImageThumb> {
   const ratio = width && height ? height / width : 0.6;
   // Terminal cells are about twice as tall as wide; each cell holds two pixels vertically.
-  const rows = Math.max(2, Math.min(12, Math.round((cols * ratio) / 2)));
+  const rows = Math.max(2, Math.min(maxRows, Math.round((cols * ratio) / 2)));
   const rgb = await run("magick", ["-", "-resize", `${cols}x${rows * 2}!`, "-depth", "8", "rgb:-"], data);
   const px = (x: number, y: number) => {
     const i = (y * cols + x) * 3;

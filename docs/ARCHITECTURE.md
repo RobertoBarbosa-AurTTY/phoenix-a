@@ -1,0 +1,199 @@
+# Architecture
+
+How Phoenix A is put together, and where to change things. The interface text is in Portuguese;
+code, comments and these docs are in English.
+
+## The big picture
+
+```
+main.tsx ── reads config, builds the initial AppState, renders <App>
+   │
+   ▼
+ui/App.tsx ── composition root (≈80 lines): wires the four pieces below and prints rows
+   │
+   ├── ui/app/controller.ts   useController(): all state + feature hooks, returned as `Ctl`
+   ├── ui/app/screen.ts       useScreen(ctl): every row to print, geometry, mouse hit map
+   ├── ui/input/keyboard.ts   useKeyboard(ctl, screen): routes keys
+   └── ui/input/mouse.ts      useMouse(ctl, screen, emitter): clicks, wheel, selection, focus
+```
+
+Data moves in one direction:
+
+```
+backend process ──events──▶ useSessions ──dispatch──▶ reducer (state/) ──▶ useScreen ──rows──▶ Ink
+       ▲                                                                       │
+       └────── send / respond ◀── feature hooks ◀── input routers ◀── keys, clicks (hit map)
+```
+
+There are three layers, and each one only imports from the layers under it. Two exceptions:
+the type-only declarations in `ui/app/types.ts` are shared by all UI code, and `lib/logs.ts` and
+`lib/sourceRefs.ts` use the text primitives in `text/segments.ts`.
+
+| Layer | Folders | Rule |
+|---|---|---|
+| **Domain** | `claude/`, `providers/`, `lib/`, `state/` | No React and no UI. Processes, files, parsing, the reducer. |
+| **Rendering** | `text/`, `view/`, `ui/chrome.ts`, `ui/sidebarRows.ts`, `ui/overlays/` | Pure functions from data to `Row[]`. No state and no side effects. |
+| **Interaction** | `ui/hooks/`, `ui/input/`, `ui/app/` | React hooks own state and actions. Routers map keys and clicks to actions. |
+
+## Rendering model
+
+Ink is used only as a row printer. Everything on screen is first laid out in plain TypeScript as
+`Row[]` (`text/segments.ts`): a row is a list of styled segments (`Seg`). Then `<Rows>`
+(`ui/RowLine.tsx`) prints them. This keeps layout testable and avoids Ink's flexbox for
+anything complex.
+
+A segment or a whole row can carry an **action id** such as `"tool:<id>"` or `"perm:s"`. After
+each render, `useScreen` records where every action landed (`app/hits.ts`). A click looks up the
+action under the pointer and runs it through `input/actions.ts`. The same ids also work from the
+keyboard: ⏎ on a selected chat row runs its action.
+
+**Images.** Terminals like Alacritty cannot draw real images, so pictures are drawn with "▀"
+half-blocks: each cell is two pixels, one as the foreground and one as the background. Pasted
+screenshots get their preview in `lib/image.ts`. Images the agent shows with `![alt](path)` are
+handled in `lib/imagePreview.ts`:
+- the path is looked up in the tab's cwd and in the agent's session folder
+  (`AcpProvider.sessionDir`, where Grok saves what `image_gen` makes);
+- the preview is built in the background and cached, and the chat redraws when it is ready;
+- `img:<path>` opens the file in a desktop viewer (viewnior or feh first, xdg-open last).
+
+Screen rows, from top to bottom (`app/screen.ts`):
+
+```
+0–1    header (tabs)                                   chrome.ts headerRows
+2…     sidebar │ chat pane                             sidebarRows.ts │ view/chatRows.ts or overlays/
+             │   logs panel (when open)                view/logsRows.ts
+             │   completion list, attachments, input   chrome.ts inputRows / listRows
+last   status bar                                      chrome.ts statusRow
+```
+
+When an overlay is open, it replaces the chat rows. `overlays/index.ts` picks the renderer.
+
+## State
+
+| Where | What | Persisted |
+|---|---|---|
+| `state/types.ts` + `state/reducer.ts` | tabs, blocks of each conversation, settings, plan limits | settings and tab dirs → `~/.config/phoenix-a/config.json` (in `useWorkspace`) |
+| `ui/hooks/useViewState.ts` | focus, open overlay, input editor and history, scroll, selection, sidebar cursor, attachments | no |
+| feature hooks | their own refs and caches (sessions map, log stream, flow runner state, file lists) | no |
+
+The reducer is the only place conversation data changes. Hooks call `dispatch`.
+
+`core.stateRef` always holds the latest state. Use it in callbacks that outlive a render, such
+as session events, timers and async file work. For the same reason, `useSessions` subscribes
+each backend once and reaches the current render's functions through a `latest` ref. That way
+an event never runs a stale closure.
+
+## Feature hooks (`ui/hooks/`)
+
+Each hook owns one feature: its state, its actions, and its effects. `app/controller.ts` creates
+them in dependency order. A hook only receives hooks created before it:
+
+```
+useAppCore ─ useViewState ─ useSessions ─ useFlows ─ useTickets ─ useAgents
+                                                   └ useFileEditor, useLogsPanel, useCodeEdit, useWorkspace
+```
+
+| Hook | Owns |
+|---|---|
+| `useAppCore` | reducer state, active tab, theme, `findTab`, `notice` (one-line system message) |
+| `useViewState` | UI-only state (see above), the animation frame, window focus |
+| `useSessions` | one backend per tab (Claude Code or ACP), `send` (LGPD filter, queued context, images), message queue, permission answers, session events → actions, desktop notifications |
+| `useFlows` | orchestration: trigger cards, running steps (`$` here, text by Claude), waiting for turns |
+| `useTickets` | ticket list for the project, status changes (tells Claude, fires flows) |
+| `useAgents` | agent list, picker, switching agent |
+| `useFileEditor` | the .md editor overlay shared by agents, tickets and flows |
+| `useLogsPanel` | log stream (docker or command), error selection, "investigate" |
+| `useCodeEdit` | the code editor inside bubbles (permission, applied edit, code block) |
+| `useWorkspace` | tabs, conversations (open, delete, clear), undo, settings that restart idle sessions, saving config |
+
+**Session events and later hooks.** `useSessions` is created before tickets and flows, but its
+events must reach them. It calls `listeners` (`ticketsChanged`, `ticketEvent`, `turnEnd`), and
+`useTickets` and `useFlows` fill those in on every render.
+
+**Talking to Claude without sending a message.** Use
+`dispatch({ type: "add-context", tabId, text })`. The text is prepended to the next message the
+user sends. Undo, manual edits, ticket changes and secrets all use it, so Claude does not act on
+stale information.
+
+## Input routing (`ui/input/`)
+
+`keyboard.ts` decides who gets a key, in this order:
+
+1. key bursts (several keys arriving in one chunk) are split up;
+2. ctrl+q and ctrl+c always work;
+3. an open overlay takes every other key (`overlayKeys.ts`);
+4. the bubble code editor, while it is open (`paneKeys.ts` `codeEditKeys`);
+5. global shortcuts (^k ^g ^b ^l ^t ^n ^v, alt+1…9, ⇧tab, pgup/pgdn);
+6. a pending permission request (s / S / n / e);
+7. the focused pane: input, chat, sidebar or logs (`paneKeys.ts`).
+
+| File | Does |
+|---|---|
+| `keyboard.ts` | the order above, bracketed paste, F1 (read from raw stdin) |
+| `paneKeys.ts` | keys per pane, `cycleFocus` |
+| `overlayKeys.ts` | keys per overlay, ⏎ in one-line prompts |
+| `composer.ts` | submit (`!shell`, `/command`, message or queue), ctrl+v paste, accepting a completion |
+| `slashCommands.ts` | Phoenix A's own `/commands` |
+| `palette.ts` | ctrl+k entries |
+| `suggestions.ts` | `/` and `@` completion ranking (pure) |
+| `actions.ts` | click action ids → actions |
+| `mouse.ts` | drag-select and copy, wheel, clicks, window focus reports |
+
+## Backends
+
+- `claude/session.ts`: `claude -p` with stream-json in both directions. Permission requests
+  arrive as `control_request can_use_tool` and are answered with `control_response`.
+- `providers/acp.ts`: a generic Agent Client Protocol session. `grok.ts` and `copilot.ts` are
+  thin providers on top of it. `providers/index.ts` picks one from the model name (`grok…`,
+  `copilot…`).
+- **Each tab has its own model** (`Tab.modelOverride`, saved per directory as `tabModels` in the
+  config). This way one tab can talk to Claude, another to Grok and another to Copilot at the same
+  time. Always ask `tabModel(tab, state, agentModel)` (in `state/reducer.ts`) which model a tab
+  uses, so the session, the input placeholder, the status bar and the usage button agree. Claude,
+  Grok and Copilot cannot resume each other's conversations: switching backend in a tab starts a
+  new conversation on the next message.
+- Both expose the same surface (`send`, `respond`, `interrupt`, `stop`, `subscribe`), typed as
+  `Session` in `ui/app/types.ts`.
+- `claude/titles.ts`: conversation titles. Claude Code only names its interactive sessions, so
+  after a turn of a `claude -p` session ends, Haiku reads the start of the conversation and an
+  `ai-title` entry is appended to the session file (the format Claude Code uses). A title is made
+  after the first answer and made once more at 6 messages. Titles set by you or by Claude Code are
+  left alone.
+- `claude/edits.ts` has the edit-tool helpers: which file a tool writes, snapshots for undo,
+  restoring a turn, and the editable field of a tool call.
+
+## Recipes
+
+**A new slash command**
+1. Add `{ name, description }` to `LOCAL_COMMANDS` in `ui/app/commands.ts` (for completion).
+2. Handle it in `ui/input/slashCommands.ts`. Put the real work in the feature hook it belongs to.
+3. Optionally, add a palette entry in `ui/input/palette.ts` and a line in the help
+   (`ui/overlays/simple.ts`).
+
+**A new overlay**
+1. Add its variant to `Overlay` in `ui/app/types.ts`.
+2. Write a pure renderer in `ui/overlays/` and add it to the switch in `overlays/index.ts`. Put
+   any data it needs in `OverlayContext`.
+3. Handle its keys in `ui/input/overlayKeys.ts` and its buttons in `ui/input/actions.ts`.
+
+**A new clickable thing**
+Put `action: "mykind:<arg>"` on the segment or row and add `case "mykind"` to
+`ui/input/actions.ts`. The hit map picks it up on its own.
+
+**A new chat block type**
+Add it to `Block` in `state/types.ts`, create or update it in `state/reducer.ts`, and draw it in
+`view/chatRows.ts`.
+
+**A new ACP backend**
+Write a provider next to `providers/grok.ts`, register it in `ACP_PROVIDERS` in
+`providers/index.ts`, and add its mark and spinner wording where `acpActive` is used
+(`view/mascot.ts`, `ui/app/screen.ts`).
+
+## Debugging
+
+- `CTUI_DEBUG=/tmp/phx.log phx` logs every key, focus change and notification decision as JSON
+  lines.
+- `CTUI_NO_KITTY=1` turns off the kitty keyboard protocol. `CTUI_INCR=1` turns on Ink's
+  incremental rendering (off by default because it garbles row 1 with kitty).
+- `XDG_CONFIG_HOME=<dir>` (and `CTUI_TICKETS=<dir>`) run with a throwaway config, agents, flows
+  and tickets. Use them for UI tests that must not touch your real setup.

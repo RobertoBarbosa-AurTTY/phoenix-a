@@ -432,25 +432,35 @@ Phoenix A starts one `claude -p --input-format stream-json --output-format strea
 
 ## Project structure
 
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together and recipes for
+adding commands, overlays and backends.
+
 ```
 src/
-├── main.tsx              entry point
+├── main.tsx              entry point: config, initial state, render
 ├── claude/
 │   ├── session.ts        spawns `claude -p`, parses stream-json, answers permission requests
 │   ├── history.ts        lists and loads stored Claude Code sessions
-│   └── diff.ts           builds the diff shown for Edit/Write before they run
+│   ├── diff.ts           builds the diff shown for Edit/Write before they run
+│   └── edits.ts          edit-tool helpers: snapshots, undo, the editable field of a tool call
+├── providers/            ACP backends: generic acp.ts, grok.ts, copilot.ts, registry index.ts
 ├── state/                app state and reducer
 ├── text/                 styled segments, wrapping, Markdown, highlighting, charts, tables
-├── view/
-│   ├── chatRows.ts       chat blocks → terminal rows (bubbles, tools, diffs, permission)
-│   ├── codeEdit.ts       the inline code editor
-│   ├── logsRows.ts       the logs panel
-│   └── mascot.ts         the animated welcome mascot
-├── lib/                  terminal and mouse, clipboard, images, notifications, logs, masking, code links
-└── ui/                   Ink components, input editor, header, sidebar, status bar, icons
+├── view/                 chat bubbles, inline code editor, logs panel, mascot, selection → rows
+├── lib/                  terminal and mouse, clipboard, images, notifications, logs, masking,
+│                         agents, flows, tickets, config
+└── ui/
+    ├── App.tsx           composition root: controller + screen + keyboard + mouse
+    ├── app/              controller (wires the hooks), screen layout, hit map, keys, types
+    ├── hooks/            one hook per feature: sessions, flows, tickets, agents, logs,
+    │                     code editor, file editor, workspace (tabs/conversations/settings)
+    ├── input/            keyboard and mouse routing, slash commands, palette, completion
+    ├── overlays/         pure renderers for modal boxes (palette, agents, tickets, flows…)
+    └── chrome.ts …       header, status bar, input box, sidebar, icons, line editor
 mcp/
 └── triagem.ts            optional MCP server for log triage with free models (Deno)
 docs/
+├── ARCHITECTURE.md       layers, data flow, state, input routing, recipes
 ├── screenshots/          the images in this README
 └── mockup.png            the first sketch of the idea
 ```

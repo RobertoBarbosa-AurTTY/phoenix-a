@@ -102,6 +102,8 @@ export class ClaudeSession {
   private messageId = "";
   private streamed = new Set<string>();
   private stderr = "";
+  /** Processes we ended ourselves: their exit is not an error. */
+  private stopped = new WeakSet<ChildProcessWithoutNullStreams>();
 
   constructor(readonly options: SessionOptions) {}
 
@@ -134,6 +136,7 @@ export class ClaudeSession {
     const proc = this.proc;
     this.proc = undefined;
     if (proc) {
+      this.stopped.add(proc);
       proc.stdin.end();
       proc.kill("SIGTERM");
     }
@@ -183,6 +186,7 @@ export class ClaudeSession {
     proc.on("exit", (code) => {
       const wasCurrent = this.proc === proc;
       if (wasCurrent) this.proc = undefined;
+      if (this.stopped.has(proc)) return;
       if (wasCurrent || code !== 0) {
         this.emit({ type: "exit", code, error: code ? this.stderr.trim() || undefined : undefined });
       }

@@ -87,6 +87,9 @@ export interface Config {
   sidebarMini?: boolean;
   redact?: boolean;
   tabs?: string[];
+  /** Each open tab's model, by directory. */
+  tabModels?: Record<string, string>;
+  /** Model for tabs with no choice of their own (new directories). */
   model?: string;
   effort?: string;
   details?: boolean;
@@ -156,6 +159,12 @@ export async function saveConfig(config: Config): Promise<void> {
 
 export function expandHome(path: string): string {
   return path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+}
+
+/** /home/me/x → ~/x, for paths shown in the UI. */
+export function tildePath(path: string): string {
+  const home = process.env.HOME ?? "";
+  return home && path.startsWith(home + "/") ? "~" + path.slice(home.length) : path;
 }
 
 export const hasClaudeMd = (cwd: string) => existsSync(join(cwd, "CLAUDE.md"));

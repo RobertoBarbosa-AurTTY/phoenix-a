@@ -21,6 +21,11 @@ export interface Row {
   action?: string;
 }
 
+/** Copies a row's background onto its segments, so it survives being nested in another row. */
+export function withBg(r: Row): Seg[] {
+  return r.bg ? r.segs.map((s) => (s.bg ? s : { ...s, bg: r.bg })) : r.segs;
+}
+
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 export const width = (s: string): number => stringWidth(s);

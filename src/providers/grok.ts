@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { PlanLimits } from "../claude/session.js";
 import { AcpSession, type AcpProvider, type MappedTool } from "./acp.js";
 
@@ -69,6 +71,8 @@ export const grokProvider: AcpProvider = {
   agent: "grok",
   label: "Grok",
   prefix: GROK_SESSION_PREFIX,
+  // Images from image_gen/image_edit land in <session>/images; answers link them relative to it.
+  sessionDir: (cwd, id) => join(homedir(), ".grok", "sessions", encodeURIComponent(cwd), id),
   command(model) {
     const args = ["agent"];
     if (model && model !== "grok") args.push("-m", model.replace(/^grok:/, ""));

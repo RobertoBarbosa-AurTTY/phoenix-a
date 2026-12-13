@@ -1,5 +1,6 @@
 import type { Theme } from "../theme.js";
 import { I } from "../ui/icons.js";
+import { looksLikeImage, previewFor, resolveImage } from "../lib/imagePreview.js";
 import { highlight } from "./highlight.js";
 import { type Row, type Seg, blankRow, sanitize, segsWidth, wrapRows } from "./segments.js";
 import { CALLOUTS, boxTableRows, chartBlockRows, progressBlockRows, shareRow, usageRows } from "./widgets.js";
@@ -16,7 +17,12 @@ export interface MarkdownOptions {
   editing?: { n: number; rows: Row[] };
   /** Code blocks the user changed. */
   edited?: number[];
+  /** Folders relative image paths are looked up in (the tab's cwd, the agent's session folder). */
+  imageRoots?: string[];
 }
+
+const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+const IMAGE_LINE = /^\s*(!\[[^\]]*\]\([^)]+\)\s*)+$/;
 
 /** Renders the subset of Markdown Claude usually writes into terminal rows. */
 export function markdownRows(source: string, cols: number, t: Theme, opts: MarkdownOptions = {}): Row[] {
@@ -135,6 +141,14 @@ export function markdownRows(source: string, cols: number, t: Theme, opts: Markd
       continue;
     }
 
+    // A line of only `![alt](path)`: a preview of each image, with a button to open it.
+    if (IMAGE_LINE.test(line)) {
+      if (rows.length > 0 && rows[rows.length - 1]!.segs.length > 0) rows.push(blankRow());
+      for (const m of line.matchAll(IMAGE)) rows.push(...imageRows(m[1]!, m[2]!, cols, t, opts.imageRoots ?? []));
+      i++;
+      continue;
+    }
+
     // Claude Code's /usage report: percentages become bars.
     const usage = usageRows(line, cols, t);
     if (usage) {
@@ -155,6 +169,32 @@ export function markdownRows(source: string, cols: number, t: Theme, opts: Markd
   }
 
   while (rows.length > 0 && rows[rows.length - 1]!.segs.length === 0) rows.pop();
+  return rows;
+}
+
+/**
+ * An image the agent shows: a half-block preview once it is ready (made in
+ * the background), and a caption whose button opens the file full size.
+ */
+function imageRows(alt: string, src: string, cols: number, t: Theme, roots: string[]): Row[] {
+  const path = resolveImage(src, roots);
+  const label = alt.trim() || src.split("/").pop() || "imagem";
+  if (!path) {
+    return [{ segs: [{ text: `${I.image} ${label}`, fg: t.text }, { text: `  (não encontrei ${src})`, fg: t.dim }] }];
+  }
+  const rows: Row[] = [];
+  const thumb = previewFor(path);
+  if (thumb) {
+    for (const r of thumb.rows) rows.push({ segs: r.slice(0, cols).map((c) => ({ text: "▀", fg: c.top, bg: c.bottom, action: `img:${path}` })) });
+  }
+  rows.push({
+    segs: [
+      { text: `${I.image} ${label}`, fg: t.text },
+      ...(thumb ? [{ text: ` · ${thumb.width}×${thumb.height}`, fg: t.dim }] : []),
+      { text: "   " },
+      { text: ` ${I.image} abrir `, fg: t.bg, bg: t.accent, bold: true, action: `img:${path}` },
+    ],
+  });
   return rows;
 }
 
@@ -190,18 +230,25 @@ export function codeBlockRows(
   return rows;
 }
 
-/** Inline Markdown: **bold**, *italic*, `code`, [link](url), ~~strike~~. */
+/** Inline Markdown: **bold**, *italic*, `code`, [link](url), ![image](path), ~~strike~~. */
 export function inline(text: string, t: Theme, base: Omit<Seg, "text"> = {}): Seg[] {
   const segs: Seg[] = [];
   const style = { fg: t.text, ...base };
-  const re = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)]+\)|~~[^~]+~~|(?<![\w*])\*[^*\s][^*]*\*(?!\w))/g;
+  const re = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|~~[^~]+~~|(?<![\w*])\*[^*\s][^*]*\*(?!\w))/g;
   let last = 0;
   for (const m of text.matchAll(re)) {
     if (m.index! > last) segs.push({ ...style, text: text.slice(last, m.index) });
     const tok = m[0];
     if (tok.startsWith("**") || tok.startsWith("__")) segs.push({ ...style, bold: true, fg: base.fg ?? t.white, text: tok.slice(2, -2) });
-    else if (tok.startsWith("`")) segs.push({ ...style, fg: t.yellow, text: tok.slice(1, -1) });
-    else if (tok.startsWith("[")) segs.push({ ...style, fg: t.blue, underline: true, text: tok.slice(1, tok.indexOf("]")) });
+    else if (tok.startsWith("`")) {
+      const code = tok.slice(1, -1);
+      // A path to an image in backticks can be clicked to open it.
+      segs.push(looksLikeImage(code) && !/\s/.test(code) ? { ...style, fg: t.yellow, underline: true, text: code, action: `img:${code}` } : { ...style, fg: t.yellow, text: code });
+    } else if (tok.startsWith("![")) {
+      const src = tok.slice(tok.indexOf("](") + 2, -1).split(/\s/)[0]!;
+      const alt = tok.slice(2, tok.indexOf("]")) || src.split("/").pop() || "imagem";
+      segs.push({ ...style, fg: t.blue, underline: true, text: `${I.image} ${alt}`, action: `img:${src}` });
+    } else if (tok.startsWith("[")) segs.push({ ...style, fg: t.blue, underline: true, text: tok.slice(1, tok.indexOf("]")) });
     else if (tok.startsWith("~~")) segs.push({ ...style, strike: true, text: tok.slice(2, -2) });
     else segs.push({ ...style, italic: true, text: tok.slice(1, -1) });
     last = m.index! + tok.length;

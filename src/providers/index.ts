@@ -20,3 +20,10 @@ export function sessionAgent(sessionId: string | undefined): Agent | undefined {
 export function newAcpSession(provider: AcpProvider, options: { cwd: string; model?: string; resume?: string }): AcpSession {
   return new AcpSession(provider, options);
 }
+
+/** Folders where a tab's relative image paths may point: its cwd, then the agent's session folder. */
+export function imageRoots(cwd: string, sessionId: string | undefined): string[] {
+  const provider = sessionId ? ACP_PROVIDERS.find((p) => sessionId.startsWith(p.prefix)) : undefined;
+  const dir = provider?.sessionDir?.(cwd, sessionId!.slice(provider.prefix.length));
+  return dir ? [cwd, dir] : [cwd];
+}

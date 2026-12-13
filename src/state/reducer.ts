@@ -53,10 +53,12 @@ export interface SessionExtra {
 let counter = 0;
 const nextId = () => `b${++counter}`;
 
-export function newTab(cwd: string): Tab {
+/** A tab in `cwd`; `model` is the tab's own model (each tab keeps its own: Claude, Grok, Copilot…). */
+export function newTab(cwd: string, model?: string): Tab {
   return {
     id: `tab${++counter}`,
     cwd,
+    modelOverride: model,
     name: basename(cwd) || cwd,
     blocks: [],
     busy: false,
@@ -201,7 +203,8 @@ function tabReducer(tab: Tab, action: Action): Tab {
     case "set-mode":
       return { ...tab, mode: action.mode };
     case "set-model":
-      return { ...tab, modelOverride: action.model };
+      // The model the old session reported no longer applies; the next session reports its own.
+      return { ...tab, modelOverride: action.model, model: undefined };
     case "set-branch":
       return { ...tab, branch: action.branch };
     case "set-unread":
@@ -431,4 +434,12 @@ function collectFiles(tab: Tab, blocks: Block[]): string[] {
   let next: Tab = { ...tab, contextFiles: tab.contextFiles.filter((f) => f === "CLAUDE.md"), tasks: [] };
   for (const b of blocks) if (b.kind === "tool") next = trackTool(next, b.name, b.input);
   return next.contextFiles;
+}
+
+/**
+ * The model a tab talks to: its own choice, else the agent's, else the app default.
+ * Every place that needs "which backend is this tab on" must use this, so they agree.
+ */
+export function tabModel(tab: Tab, state: Pick<AppState, "defaultModel">, agentModel?: string): string | undefined {
+  return tab.modelOverride ?? agentModel ?? state.defaultModel;
 }

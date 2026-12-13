@@ -40,7 +40,9 @@ const config = await loadConfig();
 seedAgents();
 seedFlows();
 const saved = (config.tabs ?? []).filter((d) => d !== cwd && existsSync(d)).slice(0, 8);
-const tabs = [cwd, ...saved].map(newTab);
+const defaultModel = config.model ?? "sonnet";
+// Each tab gets back the model it had (Claude in one, Grok in another…).
+const tabs = [cwd, ...saved].map((dir) => newTab(dir, config.tabModels?.[dir] ?? defaultModel));
 
 const initial: AppState = {
   tabs,
@@ -51,7 +53,7 @@ const initial: AppState = {
   sidebarMini: false,
   redact: config.redact ?? true,
   // Economical defaults: Sonnet, low effort, folded processing details.
-  defaultModel: config.model ?? "sonnet",
+  defaultModel,
   effort: config.effort ?? "low",
   details: config.details ?? false,
   commands: config.commands ?? [],

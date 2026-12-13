@@ -48,7 +48,7 @@ export function statusRow(
     { text: " " },
     { text: ` ${I.agent} ${app.agent ?? "padrão"} ▾ `, fg: t.bg, bg: app.agent ? t.purple : t.line, bold: true, action: "agents" },
     { text: "  " },
-    { text: shortModel(tab.modelOverride ?? tab.model ?? app.defaultModel), fg: t.text },
+    { text: shortModel(tab.model ?? app.defaultModel), fg: t.text },
     { text: ` · ${EFFORT_LABEL[app.effort] ?? app.effort}`, fg: app.effort === "low" ? t.green : t.dim },
     sep,
     { text: "ctx ", fg: t.text },

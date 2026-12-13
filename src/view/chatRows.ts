@@ -1,6 +1,8 @@
 import { isAbsolute, relative } from "node:path";
 import { I } from "../ui/icons.js";
 import { linkify } from "../lib/sourceRefs.js";
+import { previewVersion } from "../lib/imagePreview.js";
+import { imageRoots } from "../providers/index.js";
 import { codeBlockRows, copyStore, markdownRows } from "../text/markdown.js";
 import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows, wrapSegs } from "../text/segments.js";
 import type { Theme } from "../theme.js";
@@ -20,6 +22,8 @@ interface Ctx {
   cols: number;
   t: Theme;
   cwd: string;
+  /** Where relative image paths in answers are looked up. */
+  imageRoots: string[];
   selected?: string;
   frame: string;
   /** UI frame counter, for the welcome mascot. */
@@ -51,7 +55,7 @@ export interface ChatOptions {
 }
 
 export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): ChatLayout {
-  const ctx: Ctx = { cols, t, cwd: tab.cwd, waiting: tab.permission?.toolUseId, ...o };
+  const ctx: Ctx = { cols, t, cwd: tab.cwd, imageRoots: imageRoots(tab.cwd, tab.sessionId), waiting: tab.permission?.toolUseId, ...o };
   const toolRows = new Map<string, number>();
   if (tab.blocks.length === 0) return { rows: welcomeRows(tab, ctx), toolRows };
 
@@ -349,7 +353,7 @@ function blockRows(block: Block, ctx: Ctx): Row[] {
   const animated = block.kind === "tool" && block.status === "running";
   const copied =
     (block.kind === "text" && ctx.copied?.startsWith(`copy:${block.id}:`)) || ctx.copied === `copy:cmd:${block.id}` ? ctx.copied! : "";
-  const key = `${ctx.cols}|${ctx.t.name}|${ctx.t.text}|${ctx.selected === `tool:${block.id}`}|${animated ? ctx.frame : ""}|${ctx.waiting === block.id}|${copied}`;
+  const key = `${ctx.cols}|${ctx.t.name}|${ctx.t.text}|${ctx.selected === `tool:${block.id}`}|${animated ? ctx.frame : ""}|${ctx.waiting === block.id}|${copied}|${previewVersion()}|${ctx.imageRoots.join(":")}`;
   if (editsBlock(block, ctx)) return renderBlock(block, ctx);
   const hit = cache.get(block);
   if (hit && hit.key === key) return hit.rows;
@@ -383,6 +387,7 @@ function renderBlock(block: Block, ctx: Ctx): Row[] {
         id: block.id,
         copied: ctx.copied,
         edited: block.edited,
+        imageRoots: ctx.imageRoots,
         editing:
           ctx.codeEdit?.target.kind === "block" && ctx.codeEdit.target.blockId === block.id
             ? { n: ctx.codeEdit.target.n, rows: codeEditorRows(ctx.codeEdit, cols, t, saveLabel(ctx.codeEdit)) }

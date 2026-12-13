@@ -135,7 +135,7 @@ function clip(d: DiffInfo): DiffInfo {
   return { ...d, removed, added, hidden: d.removed.length + d.added.length - removed.length - added.length };
 }
 
-function humanText(e: any): string | undefined {
+export function humanText(e: any): string | undefined {
   if (e.isMeta) return undefined;
   const content = e.message?.content;
   let text: string | undefined;
@@ -147,7 +147,7 @@ function humanText(e: any): string | undefined {
   return text;
 }
 
-function parse(line: string): any {
+export function parse(line: string): any {
   try {
     return JSON.parse(line);
   } catch {

@@ -16,6 +16,8 @@ export interface AcpProvider {
   label: string;
   /** Tab session ids of this agent's conversations carry it, so no other backend tries to resume one. */
   prefix: string;
+  /** Folder where the agent keeps a conversation's files (generated images…), if it has one. */
+  sessionDir?(cwd: string, sessionId: string): string;
   command(model?: string): { cmd: string; args: string[] };
   /** ACP `authenticate` method to call after initialize; none when the agent signs in by itself. */
   authMethod?: string;
@@ -30,6 +32,12 @@ export interface AcpProvider {
   usage?(): Promise<PlanLimits | undefined>;
   /** The turn's tokens come in the session/prompt result (Grok sends them in its own notification). */
   resultUsage?: boolean;
+}
+
+/** What the agent printed on stderr, without update notices ("A new version of … is available"). */
+function cleanStderr(stderr: string): string | undefined {
+  const lines = stderr.split("\n").filter((l) => !/new version of .* is available/i.test(l));
+  return lines.join("\n").trim() || undefined;
 }
 
 /** Text a finished tool call returned. */
@@ -53,6 +61,8 @@ export class AcpSession {
   private calls = new Map<number, (msg: any) => void>();
   private ready?: Promise<string>;
   private sessionId = "";
+  /** Processes we ended ourselves (model or setting changed): their exit is not an error. */
+  private stopped = new WeakSet<ChildProcessWithoutNullStreams>();
   private stderr = "";
   private turn = 0;
   private part = 0;
@@ -117,6 +127,7 @@ export class AcpSession {
   stop(): void {
     const proc = this.proc;
     this.proc = undefined;
+    if (proc) this.stopped.add(proc);
     proc?.stdin.end();
     proc?.kill("SIGTERM");
   }
@@ -150,7 +161,8 @@ export class AcpSession {
       if (wasCurrent) this.proc = undefined;
       for (const done of this.calls.values()) done({ error: { message: `o ${name} encerrou` } });
       this.calls.clear();
-      if (wasCurrent || code !== 0) this.emit({ type: "exit", code, error: code ? this.stderr.trim() || undefined : undefined });
+      if (this.stopped.has(proc)) return;
+      if (wasCurrent || code !== 0) this.emit({ type: "exit", code, error: code ? cleanStderr(this.stderr) : undefined });
     });
     this.ready = this.open();
     this.ready.catch(() => {});
