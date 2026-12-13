@@ -20,7 +20,7 @@ import { type Row, type Seg, blankRow, fit, withBg } from "../../text/segments.j
 import { buildChat } from "../../view/chatRows.js";
 import { logsRows } from "../../view/logsRows.js";
 import { highlightSegs, selectedCols } from "../../view/selection.js";
-import { headerRows, hint, inputRows, listRows, statusRow } from "../chrome.js";
+import { headerRows, hint, inputRows, listRows, replyBar, statusRow } from "../chrome.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
 import { filterPalette, paletteActions } from "../input/palette.js";
@@ -70,14 +70,26 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   const chatW = chatOuterW - 4;
   const chatX = sidebarW ? sidebarW + 1 : 0;
 
+  const quoted = view.replyTo[tab.id];
+  const marking = focus === "chat" && view.selectedTool?.startsWith("msg:");
+  const who = acpActive?.label ?? (model === "deepclaude-pro" ? "DeepClaude Pro" : model === "deepclaude-flash" ? "DeepClaude Flash" : isDeepseekModel(model) ? "DeepSeek" : isFreeModel(model) ? "DeepSeek Free" : "Claude");
+  const placeholder = codeEdit
+    ? "editando código no balão acima · ctrl+s salva · esc cancela"
+    : tab.permission
+      ? "responda o pedido acima: s / S / n / e"
+      : quoted
+        ? "dúvida sobre a mensagem marcada…"
+        : marking
+          ? "r responde a mensagem marcada · ⏎ também · esc volta"
+          : tab.busy
+            ? "pode escrever: a mensagem entra na fila"
+            : `pergunte algo ao ${who}…`;
   const inputBox = inputRows(
     {
       editor,
       focused: focus === "input" && !overlay && !tab.permission,
-      placeholder: codeEdit
-        ? "editando código no balão acima · ctrl+s salva · esc cancela"
-        : tab.permission ? "responda o pedido acima: s / S / n / e" : tab.busy ? "pode escrever: a mensagem entra na fila" : `pergunte algo ao ${acpActive?.label ?? (isDeepseekModel(model) ? "DeepSeek" : isFreeModel(model) ? "DeepSeek Free" : "Claude")}…`,
-      hint: hint(t, [["@", "arquivo"], ["/", "comando"], ["!", "shell"], ["⇧⏎", "nova linha"], ["esc", "cancelar"]]),
+      placeholder,
+      hint: hint(t, [["@", "arquivo"], ["/", "comando"], ["!", "shell"], ["⇧⏎", "nova linha"], ["esc", quoted ? "tira a resposta" : "cancelar"]]),
       maxLines: 6,
     },
     chatOuterW - 2,
@@ -104,8 +116,9 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
         },
       ]
     : [];
+  const replyRows: Row[] = quoted ? replyBar(quoted, chatOuterW, t) : [];
   const logsH = logs.stream ? Math.max(6, Math.min(18, Math.floor(middleH * 0.38))) : 0;
-  const chatH = Math.max(3, middleH - inputBox.length - suggestRows.length - attachRows.length - logsH - 1);
+  const chatH = Math.max(3, middleH - inputBox.length - suggestRows.length - attachRows.length - replyRows.length - logsH - 1);
 
   // ---- chat
 
@@ -233,7 +246,8 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   collectHits(hits, logsFinal, chatX, below, chatOuterW);
   collectHits(hits, suggestFinal, chatX, below + logsH, chatOuterW);
   collectHits(hits, attachRows, chatX, below + logsH + suggestRows.length, chatOuterW);
-  collectHits(hits, inputFinal, chatX, below + logsH + suggestRows.length + attachRows.length, chatOuterW);
+  collectHits(hits, replyRows, chatX, below + logsH + suggestRows.length + attachRows.length, chatOuterW);
+  collectHits(hits, inputFinal, chatX, below + logsH + suggestRows.length + attachRows.length + replyRows.length, chatOuterW);
   collectHits(hits, statusFinal, 0, height - 1, cols);
 
   return {
@@ -244,7 +258,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
     // completion and palette
     token, suggestions, suggestionOpen, suggestSel, paletteFiltered,
     // rows to print
-    headRows, sideRows, divider, chatRows, logsFinal, suggestFinal, attachRows, inputFinal, statusFinal,
+    headRows, sideRows, divider, chatRows, logsFinal, suggestFinal, attachRows, replyRows, inputFinal, statusFinal,
     hits, spinner,
   };
 }

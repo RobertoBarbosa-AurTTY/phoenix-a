@@ -57,6 +57,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     if (tab.busy) return notice("espere a resposta terminar (ou esc para cancelar) antes de trocar de conversa");
     stopSession(tab.id);
     dispatch({ type: "new-conversation", tabId: tab.id });
+    view.clearReply(tab.id);
     view.setSelectedTool(undefined);
     view.setScroll(0);
     view.setFocus("input");
@@ -72,6 +73,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     stopSession(tab.id);
     const blocks = await loadConversation(item.file);
     dispatch({ type: "load-conversation", tabId: tab.id, sessionId: item.id, blocks });
+    view.clearReply(tab.id);
     view.setSelectedTool(undefined);
     view.setScroll(0);
     view.setSearch(undefined);

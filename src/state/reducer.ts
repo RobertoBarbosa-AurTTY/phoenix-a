@@ -1,6 +1,6 @@
 import { basename, isAbsolute, relative } from "node:path";
 import type { PlanLimits, SessionEvent } from "../claude/session.js";
-import type { AppState, Block, FlowBlock, Conversation, DiffInfo, Mode, QueuedMessage, Snapshot, Tab, Task, ToolBlock } from "./types.js";
+import type { AppState, Block, FlowBlock, Conversation, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
 import { sessionAgent } from "../providers/index.js";
 import { isDeepseekModel } from "../providers/deepseek.js";
@@ -11,7 +11,7 @@ export type Action =
   | { type: "patch-tool"; tabId: string; toolId: string; patch: Partial<ToolBlock> }
   | { type: "edit-text-block"; tabId: string; blockId: string; text: string; n: number }
   | { type: "add-context"; tabId: string; text: string }
-  | { type: "send"; tabId: string; text: string; images?: ImageThumb[] }
+  | { type: "send"; tabId: string; text: string; images?: ImageThumb[]; reply?: ReplyRef }
   | { type: "queue"; tabId: string; item: QueuedMessage }
   | { type: "dequeue"; tabId: string }
   | { type: "shell"; tabId: string; command: string; output: string; exitCode: number }
@@ -20,6 +20,8 @@ export type Action =
   | { type: "add-report"; tabId: string; text: string; context?: string }
   | { type: "load-conversation"; tabId: string; sessionId: string; blocks: Block[] }
   | { type: "new-conversation"; tabId: string }
+  /** The live session was too big: drop it and carry a short brief into the next one. */
+  | { type: "roll-session"; tabId: string; brief: string; notice: string }
   | { type: "toggle-tool"; tabId: string; toolId: string }
   | { type: "permission-done"; tabId: string; allowed: boolean; always?: string }
   | { type: "set-mode"; tabId: string; mode: Mode }
@@ -150,7 +152,7 @@ function tabReducer(tab: Tab, action: Action): Tab {
     case "send":
       return {
         ...tab,
-        blocks: [...tab.blocks, { kind: "user", id: nextId(), text: action.text, at: Date.now(), images: action.images }],
+        blocks: [...tab.blocks, { kind: "user", id: nextId(), text: action.text, at: Date.now(), images: action.images, reply: action.reply }],
         busy: true,
         thinking: true,
         pendingContext: [],
@@ -197,6 +199,8 @@ function tabReducer(tab: Tab, action: Action): Tab {
         cacheRead: 0,
         contextUsed: 0,
         contextFiles: collectFiles(tab, action.blocks),
+        foldedAt: undefined,
+        foldedBrief: undefined,
       };
     case "new-conversation":
       return {
@@ -213,7 +217,18 @@ function tabReducer(tab: Tab, action: Action): Tab {
         tokensOut: 0,
         cacheRead: 0,
         contextUsed: 0,
+        foldedAt: undefined,
+        foldedBrief: undefined,
         contextFiles: tab.contextFiles.filter((f) => f === "CLAUDE.md"),
+      };
+    case "roll-session":
+      return {
+        ...tab,
+        sessionId: undefined,
+        contextUsed: 0,
+        foldedAt: tab.blocks.at(-1)?.id,
+        foldedBrief: action.brief,
+        blocks: [...tab.blocks, { kind: "notice", id: nextId(), text: action.notice, tone: "info" }],
       };
     case "toggle-tool":
       return mapTool(tab, action.toolId, (b) => ({ ...b, expanded: !b.expanded }));

@@ -35,12 +35,14 @@ export function submit(ctl: Ctl, current: ed.Editor = ctl.view.editor) {
     const [, name = "", arg = ""] = text.match(/^\/(\S+)\s*([\s\S]*)$/) ?? [];
     if (runCommand(ctl, name, arg.trim())) return;
   }
+  const reply = view.replyTo[tab.id];
   view.setAttachments((a) => ({ ...a, [tab.id]: [] }));
+  if (reply) view.clearReply(tab.id);
   if (tab.busy) {
-    dispatch({ type: "queue", tabId: tab.id, item: { text, images } });
+    dispatch({ type: "queue", tabId: tab.id, item: { text, images, reply } });
     return;
   }
-  sessions.send(tab, text, images);
+  sessions.send(tab, text, images, reply);
 }
 
 /** ctrl+v: an image in the clipboard becomes an attachment; text is pasted as usual. */

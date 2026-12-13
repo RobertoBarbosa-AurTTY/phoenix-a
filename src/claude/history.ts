@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { peelReply } from "../lib/reply.js";
 import type { Block, Conversation, DiffInfo, ToolBlock } from "../state/types.js";
 import { flattenContent } from "./session.js";
 
@@ -51,7 +52,7 @@ async function summarize(file: string, mtime: number): Promise<Conversation | nu
     if (!e || e.isSidechain) continue;
     if (e.type === "user" && humanText(e)) {
       messages++;
-      firstPrompt ||= humanText(e)!;
+      firstPrompt ||= peelReply(humanText(e)!).text;
     } else if (e.type === "assistant" && e.message?.content?.some?.((c: any) => c.type === "text")) {
       messages++;
     }
@@ -78,7 +79,8 @@ export async function loadConversation(file: string): Promise<Block[]> {
     if (e.type === "user") {
       const human = humanText(e);
       if (human) {
-        blocks.push({ kind: "user", id: `h${n++}`, text: human, at: Date.parse(e.timestamp) || undefined });
+        const peeled = peelReply(human);
+        blocks.push({ kind: "user", id: `h${n++}`, text: peeled.text, at: Date.parse(e.timestamp) || undefined, reply: peeled.reply });
         continue;
       }
       if (!Array.isArray(content)) continue;

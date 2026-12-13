@@ -375,9 +375,11 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `ctrl+t` | change theme |
 | `alt+1…9` | switch tab |
 | `pgup` / `pgdn` | scroll the chat |
+| `r` (chat focused) | reply to the selected message, WhatsApp-style |
 | `F1` | help |
 | `ctrl+q` | quit |
 
+**In the chat:** `↑↓` move across messages and tools, `⏎` opens a tool or replies to a message, `r` replies.
 **In the sidebar:** `↑↓` move, `/` search, `d` delete.
 **In the logs panel:** `↑↓` select, `⏎` investigate, `e` errors only, `c` clear, `x` close.
 

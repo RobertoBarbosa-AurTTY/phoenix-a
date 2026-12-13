@@ -72,6 +72,7 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
           <Rows rows={screen.logsFinal} width={chatOuterW} height={logsH} bg={t.bg} />
           <Rows rows={screen.suggestFinal} width={chatOuterW} height={screen.suggestFinal.length} bg={t.bg} />
           <Rows rows={screen.attachRows} width={chatOuterW} height={screen.attachRows.length} bg={t.bg} />
+          <Rows rows={screen.replyRows} width={chatOuterW} height={screen.replyRows.length} bg={t.bg} />
           <Rows rows={screen.inputFinal} width={chatOuterW} height={screen.inputH} bg={t.bg} />
         </Box>
       </Box>

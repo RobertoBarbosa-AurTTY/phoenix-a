@@ -1,9 +1,20 @@
 import type { McpServer } from "../claude/session.js";
 import type { ImageAttachment, ImageThumb } from "../lib/image.js";
 
+/** A reply aimed at one earlier message, the way WhatsApp quotes the message you swipe. */
+export interface ReplyRef {
+  /** Block id in this conversation; empty when the quote was restored from the session file. */
+  blockId: string;
+  /** Who wrote it: "você", or the agent name shown on the bubble. */
+  author: string;
+  /** Short plain excerpt. It is what the model sees, so it knows which message the question is about. */
+  excerpt: string;
+}
+
 export interface QueuedMessage {
   text: string;
   images?: ImageAttachment[];
+  reply?: ReplyRef;
 }
 
 export type ToolStatus = "running" | "ok" | "error" | "denied";
@@ -22,7 +33,7 @@ export interface DiffInfo {
 export type Agent = "grok" | "copilot" | "deepseek";
 
 export type Block =
-  | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[] }
+  | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[]; reply?: ReplyRef }
   | { kind: "text"; id: string; text: string; at?: number; edited?: number[]; agent?: Agent }
   | {
       kind: "tool";
@@ -126,6 +137,10 @@ export interface Tab {
   costUsd?: number;
   contextUsed: number;
   contextWindow: number;
+  /** Last block already folded into a fresh session. Later blocks are the live era. */
+  foldedAt?: string;
+  /** Brief the live session was started with, so the next fold stays one short line. */
+  foldedBrief?: string;
   branch?: string;
   mode: Mode;
   alwaysAllow: string[];

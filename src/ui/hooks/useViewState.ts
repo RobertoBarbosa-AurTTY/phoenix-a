@@ -5,6 +5,7 @@
  */
 import { useRef, useState } from "react";
 import type { ImageAttachment } from "../../lib/image.js";
+import type { ReplyRef } from "../../state/types.js";
 import type { Point, Selection } from "../../view/selection.js";
 import type { Focus, Overlay } from "../app/types.js";
 import * as ed from "../editor.js";
@@ -22,6 +23,9 @@ export function useViewState() {
   const historyPos = useRef(-1);
   /** Images pasted with ctrl+v, per tab id, sent with the next message. */
   const [attachments, setAttachments] = useState<Record<string, ImageAttachment[]>>({});
+  /** Message the next send replies to, per tab id. Cleared on send. */
+  const [replyTo, setReplyTo] = useState<Record<string, ReplyRef | undefined>>({});
+  const clearReply = (tabId: string) => setReplyTo((r) => (r[tabId] ? { ...r, [tabId]: undefined } : r));
   /** Highlighted entry of the `/` or `@` completion list. */
   const [suggestIndex, setSuggestIndex] = useState(0);
   /** Completion closed with esc, as `<kind><start>`, until that token changes. */
@@ -65,7 +69,7 @@ export function useViewState() {
 
   return {
     focus, setFocus, overlay, setOverlay,
-    editor, setEditor, drafts, history, historyPos, attachments, setAttachments,
+    editor, setEditor, drafts, history, historyPos, attachments, setAttachments, replyTo, setReplyTo, clearReply,
     suggestIndex, setSuggestIndex, dismissed, setDismissed, files, setFiles,
     scroll, setScroll, selectedTool, setSelectedTool, copied, setCopied,
     selection, setSelection, selAnchor, expandedGroups, toggleGroup,

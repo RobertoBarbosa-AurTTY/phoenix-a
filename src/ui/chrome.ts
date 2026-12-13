@@ -3,7 +3,7 @@ import { compactNumber, type Row, type Seg, fit, graphemes, segsWidth, width, wr
 import { I } from "./icons.js";
 import { shortModel } from "../lib/system.js";
 import type { Theme } from "../theme.js";
-import type { AppState, Tab } from "../state/types.js";
+import type { AppState, ReplyRef, Tab } from "../state/types.js";
 import type { PlanLimits } from "../claude/session.js";
 import type { Editor } from "./editor.js";
 
@@ -153,6 +153,26 @@ function spread(left: Seg[], right: Seg[], cols: number, bg: string): Seg[] {
   const rw = segsWidth(right);
   if (lw + rw + 1 > cols) return fit(left, cols, bg);
   return [...left, { text: " ".repeat(cols - lw - rw) }, ...right];
+}
+
+/** The quote sitting above the input: who wrote the message, a one-line excerpt, and a way to drop it. */
+export function replyBar(reply: ReplyRef, cols: number, t: Theme): Row[] {
+  const bg = t.toolBg;
+  const right: Seg[] = [{ text: ` ${I.close} `, fg: t.red, bg, action: "unreply" }];
+  const left: Seg[] = [
+    { text: ` ${I.reply} `, fg: t.bg, bg: t.accent, bold: true },
+    { text: ` respondendo ${reply.author}`, fg: t.text, bg },
+  ];
+  const gap = cols - segsWidth(left) - segsWidth(right);
+  const head = gap >= 1 ? [...left, { text: " ".repeat(gap), bg }, ...right] : fit([...left, ...right], cols, bg);
+  const excerpt: Seg[] = [
+    { text: " ▎ ", fg: t.accent, bg },
+    { text: reply.excerpt, fg: t.dim, bg },
+  ];
+  return [
+    { segs: head, bg },
+    { segs: fit(excerpt, cols, bg), bg },
+  ];
 }
 
 // ------------------------------------------------------------- input

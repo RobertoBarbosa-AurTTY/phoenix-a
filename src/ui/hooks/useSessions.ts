@@ -25,6 +25,8 @@ import { recordUsage } from "../../lib/usage.js";
 import type { ImageAttachment } from "../../lib/image.js";
 import { notify } from "../../lib/notify.js";
 import { redact } from "../../lib/redact.js";
+import { withReply } from "../../lib/reply.js";
+import { planRoll } from "../../lib/roll.js";
 import { CONCISE_PROMPT, UI_PROMPT, gitBranch, hasClaudeMd, savedToday } from "../../lib/system.js";
 import { TICKETS_PROMPT } from "../../lib/tickets.js";
 import { grokUsage, isGrokModel } from "../../providers/grok.js";
@@ -32,7 +34,7 @@ import { acpProviderFor, newAcpSession, sessionAgent } from "../../providers/ind
 import { type SessionExtra, tabModel } from "../../state/reducer.js";
 import { freeModel, isFreeModel, sandbaseEnv, sandbaseKey } from "../../providers/sandbase.js";
 import { deepseekBalance, deepseekCost, deepseekEnv, deepseekKey, deepseekModel, deepseekPeak, isDeepseekModel } from "../../providers/deepseek.js";
-import type { Tab, ToolBlock } from "../../state/types.js";
+import type { ReplyRef, Tab, ToolBlock } from "../../state/types.js";
 import type { Session } from "../app/types.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
@@ -156,7 +158,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     return true;
   };
 
-  const send = (target: Tab, text: string, images: ImageAttachment[] = []) => {
+  const send = (target: Tab, text: string, images: ImageAttachment[] = [], reply?: ReplyRef) => {
     if (isDeepseekModel(tabModel(target, stateRef.current)) && !deepseekKey()) {
       core.notice("o DeepSeek precisa da sua chave de API: /deepseek abre um popup para informá-la (não passa pelo chat)", "error", target.id);
       return;
@@ -169,13 +171,25 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (target.mode === "agent" && isFreeModel(tabModel(target, stateRef.current))) toolRounds.current.set(target.id, { rounds: 0, stopped: false });
     else toolRounds.current.delete(target.id);
     if (isDeepseekModel(tabModel(target, stateRef.current))) warnPeak(target.id);
-    let full = target.pendingContext.length ? `${target.pendingContext.join("\n\n")}\n\n${text}` : text;
+    // A session past the cap is closed here. The screen keeps the transcript; the
+    // model gets the short brief once, as the first context of a new session.
+    let current = target;
+    const modelNow = tabModel(target, stateRef.current);
+    const roll = planRoll(current, !isFreeModel(modelNow));
+    if (roll) {
+      stopSession(current.id);
+      dispatch({ type: "roll-session", tabId: current.id, brief: roll.brief, notice: roll.notice });
+      current = { ...current, sessionId: undefined, pendingContext: [roll.brief, ...current.pendingContext] };
+    }
+    // The quote is an anchor for the model. The bubble keeps the question and the quote apart.
+    const asked = withReply(text, reply);
+    let full = current.pendingContext.length ? `${current.pendingContext.join("\n\n")}\n\n${asked}` : asked;
     if (stateRef.current.redact) {
       const r = redact(full, target.cwd);
       full = r.text;
       if (r.count) core.notice(`${I.shield} ${r.count} dado(s) sensível(is) mascarado(s) antes de enviar · /filtro para desligar`, "info", target.id);
     }
-    dispatch({ type: "send", tabId: target.id, text, images: images.length ? images.map((i) => i.thumb) : undefined });
+    dispatch({ type: "send", tabId: current.id, text, images: images.length ? images.map((i) => i.thumb) : undefined, reply });
     view.setScroll(0);
     const content: UserContent = images.length
       ? [
@@ -183,8 +197,8 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
           ...(full.trim() ? [{ type: "text" as const, text: full }] : []),
         ]
       : full;
-    turnStart.current.set(target.id, Date.now());
-    getSession(target).send(content);
+    turnStart.current.set(current.id, Date.now());
+    getSession(current).send(content);
   };
 
   /** Sends the next queued message of an idle tab. */
@@ -194,7 +208,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (freeBlocked(target)) return;
     const [next] = target.queue;
     dispatch({ type: "dequeue", tabId });
-    send(target, next!.text, next!.images);
+    send(target, next!.text, next!.images, next!.reply);
   }
 
   /** Stops the running turn of a tab (esc / ctrl+c). */

@@ -84,7 +84,10 @@ export function chatKeys(ctl: Ctl, screen: Screen, input: string, key: InkKey) {
   if (key.escape) return view.setFocus("input");
   if (key.upArrow || input === "k") return select(idx <= 0 ? 0 : idx - 1);
   if (key.downArrow || input === "j") return select(idx < 0 ? toolIds.length - 1 : Math.min(toolIds.length - 1, idx + 1));
-  if ((key.return || input === " ") && view.selectedTool) return runAction(ctl, screen, view.selectedTool);
+  // r quotes the selected message (WhatsApp's reply) and jumps back to the input.
+  if ((input === "r" || input === "R") && view.selectedTool?.startsWith("msg:")) return runAction(ctl, screen, `reply:${view.selectedTool.slice(4)}`);
+  if (key.return && view.selectedTool) return runAction(ctl, screen, view.selectedTool);
+  if (input === " " && view.selectedTool && !view.selectedTool.startsWith("msg:")) return runAction(ctl, screen, view.selectedTool);
   if (key.home || input === "g") return view.setScroll(screen.maxScroll);
   if (key.end || input === "G") return view.setScroll(0);
   // Typing anywhere else in the chat goes to the input.
@@ -162,10 +165,12 @@ export function inputKeys(ctl: Ctl, screen: Screen, input: string, key: InkKey) 
   }
   if (key.escape) {
     if (tab.busy) return sessions.interrupt(tab.id);
+    if (view.replyTo[tab.id]) return view.clearReply(tab.id);
     if (screen.clampedScroll > 0) return view.setScroll(0);
     return;
   }
   if (key.return && !key.shift && !key.meta) return submit(ctl);
+  if ((key.backspace || key.delete) && !editor.value && view.replyTo[tab.id]) return view.clearReply(tab.id);
   if ((key.backspace || key.delete) && !editor.value && (view.attachments[tab.id]?.length ?? 0) > 0) {
     view.setAttachments((a) => ({ ...a, [tab.id]: (a[tab.id] ?? []).slice(0, -1) }));
     return;

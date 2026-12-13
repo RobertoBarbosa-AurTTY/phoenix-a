@@ -39,6 +39,8 @@ const nerd = {
   user: "\u{F0004}",
   filter: "\u{F0232}",
   chat: "\u{F0B79}",
+  /** nf-md-reply, the curved arrow WhatsApp uses for quoting a message. */
+  reply: "\u{F045A}",
   tools: "\u{F1064}",
   agent: "\u{F06A9}",
   ticket: "\u{F0915}",
@@ -79,6 +81,7 @@ const plain: typeof nerd = {
   user: "•",
   filter: "◉",
   chat: "◇",
+  reply: "↩",
   tools: "⚙",
   agent: "◎",
   ticket: "▭",

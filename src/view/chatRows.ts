@@ -6,13 +6,13 @@ import { imageRoots } from "../providers/index.js";
 import { codeBlockRows, copyStore, markdownRows } from "../text/markdown.js";
 import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows, wrapSegs } from "../text/segments.js";
 import type { Theme } from "../theme.js";
-import type { Agent, Block, DiffInfo, FlowBlock, FlowStep, Permission, Tab, ToolBlock } from "../state/types.js";
+import type { Agent, Block, DiffInfo, FlowBlock, FlowStep, Permission, ReplyRef, Tab, ToolBlock } from "../state/types.js";
 import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
 import { MASCOT_WIDTH, copilotLines, deepseekLines, grokLines, mascotLines } from "./mascot.js";
 
 export interface ChatLayout {
   rows: Row[];
-  /** Row index of each tool header, for keyboard selection. */
+  /** Row index of each keyboard target: a tool, a folded group, or a message (`msg:<id>`). */
   toolRows: Map<string, number>;
   /** Row of the inline code editor's cursor line, to keep it on screen. */
   cursorRow?: number;
@@ -43,7 +43,7 @@ const PAD = 2;
 const cache = new WeakMap<Block, { key: string; rows: Row[] }>();
 
 export interface ChatOptions {
-  /** Action id of the keyboard-selected row ("tool:<id>" or "group:<id>"). */
+  /** Action id of the keyboard-selected row ("tool:<id>", "group:<id>" or "msg:<id>"). */
   selected?: string;
   frame: string;
   tick?: number;
@@ -81,13 +81,23 @@ export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): Cha
     });
   }
   tab.queue.forEach((q, i) => {
-    rows.push(blankRow(), ...userBubble({ kind: "user", id: `queued-${i}`, text: `${q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})` }, { ...ctx, t: dimTheme(t) }));
+    rows.push(
+      blankRow(),
+      ...userBubble(
+        { kind: "user", id: `queued-${i}`, text: `${q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})`, reply: q.reply },
+        { ...ctx, t: dimTheme(t) },
+      ),
+    );
   });
   let cursorRow: number | undefined;
   const ce = o.codeEdit;
   const curLine = ce ? ce.editor.value.slice(0, ce.editor.cursor).split("\n").length - 1 : -1;
   rows.forEach((r, i) => {
-    if (r.action?.startsWith("tool:") || r.action?.startsWith("group:")) toolRows.set(r.action, i);
+    const action = r.action;
+    // First row of a message wins, so ↑↓ lands on the start of it and a click anywhere still hits the same id.
+    if (action && (action.startsWith("tool:") || action.startsWith("group:") || action.startsWith("msg:")) && !toolRows.has(action)) {
+      toolRows.set(action, i);
+    }
     if (ce && cursorRow === undefined && r.segs.some((s) => s.action === `ce:eol:${curLine}`)) cursorRow = i;
   });
   return { rows, toolRows, cursorRow };
@@ -192,10 +202,26 @@ function userParts(text: string): { code?: string; lines: string[] }[] {
   return parts;
 }
 
+/** Gives every row of a message the same `msg:<id>`, without covering a more specific action. */
+function tagMessage(rows: Row[], action: string | undefined): Row[] {
+  if (!action) return rows;
+  return rows.map((r) => (r.action ? r : { ...r, action }));
+}
+
+/** The quoted message drawn inside the bubble that answers it. */
+function quoteLines(reply: ReplyRef, maxInner: number, t: Theme): Seg[][] {
+  const bar: Seg = { text: "▎ ", fg: t.accent };
+  const body = wrapSegs([{ text: reply.excerpt, fg: t.dim }], Math.max(4, maxInner - 2)).map((segs) => [bar, ...segs]);
+  return [[bar, { text: reply.author, fg: t.accent, bold: true }], ...body];
+}
+
 function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
   const { t, cols } = ctx;
   const maxInner = Math.max(8, Math.min(Math.floor(cols * 0.72), 96) - PAD * 2);
   const text = sanitize(b.text).replace(/\s+$/, "");
+  const selectable = !b.id.startsWith("queued-");
+  const action = selectable ? `msg:${b.id}` : undefined;
+  const on = action !== undefined && ctx.selected === action;
   const lines: Seg[][] = [];
   if (text)
     userParts(text).forEach((p, n) => {
@@ -217,18 +243,32 @@ function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
     pictures.push([{ text: `${I.image} ${img.width}×${img.height}`, fg: t.dim }]);
   }
   if (pictures.length && lines.length) pictures.push([]);
-  const body = [...pictures, ...lines];
+  const quote = b.reply ? quoteLines(b.reply, maxInner, t) : [];
+  const body = [...(quote.length ? [...quote, []] : []), ...pictures, ...lines];
   const inner = Math.max(4, ...body.map(segsWidth));
   const w = inner + PAD * 2;
   const meta: Seg[] = [
     { text: "você", fg: t.blue, bold: true },
     ...(b.at ? [{ text: ` · ${hhmm(b.at)}`, fg: t.dim }] : []),
     { text: " " },
+    ...(on ? [{ text: `${I.reply} responder`, fg: t.accent, action: `reply:${b.id}` }] : []),
   ];
-  return [
-    { segs: [{ text: " ".repeat(Math.max(0, cols - segsWidth(meta))) }, ...meta] },
-    ...bubble(body.map((segs) => ({ segs })), w, t.bubbleUser, Math.max(0, cols - w)),
-  ];
+  return tagMessage(
+    [
+      {
+        segs: [{ text: " ".repeat(Math.max(0, cols - segsWidth(meta))) }, ...meta],
+        action,
+        bg: on ? t.selected : undefined,
+      },
+      ...bubble(
+        body.map((segs) => ({ segs, bg: on ? t.selected : undefined })),
+        w,
+        t.bubbleUser,
+        Math.max(0, cols - w),
+      ),
+    ],
+    action,
+  );
 }
 
 function claudeBubble(blocks: Block[], ctx: Ctx, w: number): Row[] {
@@ -353,7 +393,7 @@ function blockRows(block: Block, ctx: Ctx): Row[] {
   const animated = block.kind === "tool" && block.status === "running";
   const copied =
     (block.kind === "text" && ctx.copied?.startsWith(`copy:${block.id}:`)) || ctx.copied === `copy:cmd:${block.id}` ? ctx.copied! : "";
-  const key = `${ctx.cols}|${ctx.t.name}|${ctx.t.text}|${ctx.selected === `tool:${block.id}`}|${animated ? ctx.frame : ""}|${ctx.waiting === block.id}|${copied}|${previewVersion()}|${ctx.imageRoots.join(":")}`;
+  const key = `${ctx.cols}|${ctx.t.name}|${ctx.t.text}|${ctx.selected === `tool:${block.id}`}|${ctx.selected === `msg:${block.id}`}|${animated ? ctx.frame : ""}|${ctx.waiting === block.id}|${copied}|${previewVersion()}|${ctx.imageRoots.join(":")}`;
   if (editsBlock(block, ctx)) return renderBlock(block, ctx);
   const hit = cache.get(block);
   if (hit && hit.key === key) return hit.rows;
@@ -382,17 +422,31 @@ function renderBlock(block: Block, ctx: Ctx): Row[] {
   switch (block.kind) {
     case "user":
       return wrapRows([{ text: sanitize(block.text), fg: t.text }], cols);
-    case "text":
-      return linkRows(markdownRows(block.text, cols, t, {
-        id: block.id,
-        copied: ctx.copied,
-        edited: block.edited,
-        imageRoots: ctx.imageRoots,
-        editing:
-          ctx.codeEdit?.target.kind === "block" && ctx.codeEdit.target.blockId === block.id
-            ? { n: ctx.codeEdit.target.n, rows: codeEditorRows(ctx.codeEdit, cols, t, saveLabel(ctx.codeEdit)) }
-            : undefined,
-      }), ctx);
+    case "text": {
+      const action = `msg:${block.id}`;
+      const on = ctx.selected === action;
+      return linkRows(
+        markdownRows(block.text, cols, t, {
+          id: block.id,
+          copied: ctx.copied,
+          edited: block.edited,
+          imageRoots: ctx.imageRoots,
+          editing:
+            ctx.codeEdit?.target.kind === "block" && ctx.codeEdit.target.blockId === block.id
+              ? { n: ctx.codeEdit.target.n, rows: codeEditorRows(ctx.codeEdit, cols, t, saveLabel(ctx.codeEdit)) }
+              : undefined,
+        }),
+        ctx,
+      ).map((r, i) => ({
+        ...r,
+        action: r.action ?? action,
+        bg: on ? t.selected : r.bg,
+        segs:
+          on && i === 0
+            ? [{ text: `${I.reply} `, fg: t.accent, bold: true, action: `reply:${block.id}` }, ...r.segs]
+            : r.segs,
+      }));
+    }
     case "notice": {
       const color = block.tone === "error" ? t.red : t.dim;
       return wrapRows([{ text: sanitize(block.text), fg: color }], cols, {

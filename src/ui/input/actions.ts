@@ -4,7 +4,9 @@
  *
  *   tab:<i> tabclose:<i> newtab          header tabs
  *   conv:<i> convdel… convclear… search  sidebar conversations
- *   tool:<id> group:<id> undo:<id>       chat rows
+ *   tool:<id> group:<id> msg:<id>        chat rows (msg selects a message; ⏎ again or r replies)
+ *   reply:<id> unreply                   quote a message, or clear the quote
+ *   undo:<id>
  *   perm:s|S|n|e                         permission buttons
  *   cedit:<what> ce:save|cancel          code editors
  *   logs:… src:<line>:<path>             logs panel, stack-trace links
@@ -21,12 +23,24 @@ import { openModels, pickModel } from "./models.js";
 import { openImage, resolveImage } from "../../lib/imagePreview.js";
 import type { TicketStatus } from "../../lib/tickets.js";
 import { copyToClipboard } from "../../lib/clipboard.js";
+import { replyFromBlock } from "../../lib/reply.js";
 import { copyStore } from "../../text/markdown.js";
 import type { Ctl } from "../app/controller.js";
 import type { Screen } from "../app/screen.js";
 import * as ed from "../editor.js";
 import { ticketsShown } from "../overlays/index.js";
 import { submit } from "./composer.js";
+
+/** Pins a chat message as the quote above the input and moves the cursor there. */
+function quoteMessage(ctl: Ctl, blockId: string): void {
+  const { core, view } = ctl;
+  const block = core.tab.blocks.find((b) => b.id === blockId);
+  const reply = block && replyFromBlock(block);
+  if (!reply) return core.notice("essa mensagem não tem texto para responder");
+  view.setReplyTo((r) => ({ ...r, [core.tab.id]: reply }));
+  view.setSelectedTool(`msg:${blockId}`);
+  view.setFocus("input");
+}
 
 export function runAction(ctl: Ctl, screen: Screen, action: string): void {
   const { core, view, workspace: ws, sessions, agents, tickets, flows, files, logs, code } = ctl;
@@ -108,6 +122,16 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       view.setFocus("chat");
       view.setSelectedTool(action);
       return view.toggleGroup(action);
+    case "msg":
+      // First click (or ⏎) selects the message; the next one quotes it.
+      view.setFocus("chat");
+      if (view.selectedTool === action) return quoteMessage(ctl, rest);
+      view.setSelectedTool(action);
+      return screen.ensureVisible(action);
+    case "reply":
+      return quoteMessage(ctl, rest);
+    case "unreply":
+      return view.clearReply(tab.id);
     case "perm":
       if (!tab.permission) return;
       if (rest === "s") return sessions.answerPermission("allow");
