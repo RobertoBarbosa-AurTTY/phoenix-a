@@ -34,6 +34,7 @@
 - [Log triage MCP (optional)](#log-triage-mcp-optional)
 - [Keys and commands](#keys-and-commands)
 - [Configuration](#configuration)
+- [Another machine](#another-machine)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
@@ -409,6 +410,27 @@ sidebar, open tabs, model, effort, filter, last plan usage and the known slash c
 | `CTUI_NO_KITTY=1` | do not enable the kitty keyboard protocol |
 | `CTUI_DEBUG=/path/file.log` | log key, focus and notification events |
 | `CTUI_INCR=1` | Ink incremental rendering (off by default: with the kitty protocol it garbles the first row in some terminals) |
+
+## Another machine
+
+The code travels through git; the application's own `/sync` (Neon) does **not** carry code —
+it syncs `config.json` globals, `agentes/`, `orquestracao/`, tickets and the usage history.
+
+```sh
+git clone https://github.com/RobertoBarbosa-AurTTY/phoenix-a   # first time
+git pull                                                      # later
+bun install
+bun test
+```
+
+Per-machine, not in the repository:
+
+| Kept local | How to set it up |
+|------------|------------------|
+| `~/.config/phoenix-a/deepseek.key` | `/deepseek` (the key is validated on save) |
+| `~/.config/phoenix-a/sandbase.key` | `/sandbase` |
+| `~/.config/phoenix-a/neon.url` | `/sync` (connection URL for the shared database) |
+| `~/.config/phoenix-a/config.json` | written by the app; global settings merge through `/sync` |
 
 ## Troubleshooting
 
