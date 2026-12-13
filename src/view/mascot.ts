@@ -30,10 +30,9 @@ const GROK = [
   "▞▘                    ",
 ] as const;
 
-/** The Grok logo, breathing like the mascot (one row lower for half of each 8-tick beat). */
-export function grokLines(tick: number): string[] {
-  const k = ((tick % 40) + 40) % 40;
-  return k % 8 >= 4 ? ["", ...GROK] : [...GROK, ""];
+/** The Grok logo, static (the trailing blank row keeps the same height as the animated marks). */
+export function grokLines(_tick?: number): string[] {
+  return [...GROK, ""];
 }
 
 /** Copilot's mark on the welcome screen: the goggled helmet, in quadrant blocks. */
