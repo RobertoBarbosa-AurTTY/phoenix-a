@@ -33,7 +33,7 @@ export type SessionEvent =
   | { type: "usage"; usage: Usage }
   | { type: "text-start"; key: string }
   | { type: "text-delta"; key: string; text: string }
-  | { type: "tool-start"; id: string; name: string }
+  | { type: "tool-start"; id: string; name: string; messageId?: string }
   | { type: "assistant"; messageId: string; content: ContentBlock[]; streamed: boolean }
   | { type: "tool-result"; toolUseId: string; text: string; isError: boolean }
   | {
@@ -85,6 +85,8 @@ export interface SessionOptions {
   protectSecrets?: boolean;
   /** Start the tickets MCP server so Claude records demands in the vault. */
   tickets?: boolean;
+  /** Deny the Agent and Task tools, so this session cannot spawn a subagent. */
+  noSubagents?: boolean;
   /** Environment for `claude` (e.g. pointing it at DeepSeek); default: ours. */
   env?: NodeJS.ProcessEnv;
 }
@@ -172,8 +174,11 @@ export class ClaudeSession {
       const server = { command: process.execPath, args: ["run", TICKETS_SERVER], env: { CTUI_PROJECT: basename(cwd), CTUI_TICKETS: ticketsDir() } };
       args.push("--mcp-config", JSON.stringify({ mcpServers: { tickets: server } }), "--allowedTools", ...TICKET_TOOLS);
     }
-    // Secrets files stay out of the conversation unless the user turns the filter off.
-    if (this.options.protectSecrets) args.push("--disallowedTools", "Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Read(**/.env.*)");
+    // One flag: a second --disallowedTools would replace the first.
+    const denied: string[] = [];
+    if (this.options.protectSecrets) denied.push("Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Read(**/.env.*)");
+    if (this.options.noSubagents) denied.push("Agent", "Task");
+    if (denied.length) args.push("--disallowedTools", ...denied);
 
     const proc = spawn("claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: this.options.env ?? process.env });
     this.proc = proc;
@@ -333,7 +338,7 @@ export class ClaudeSession {
           this.streamed.add(this.messageId);
           this.emit({ type: "text-start", key: `${this.messageId}:${ev.index}` });
         } else if (block?.type === "tool_use") {
-          this.emit({ type: "tool-start", id: block.id, name: block.name });
+          this.emit({ type: "tool-start", id: block.id, name: block.name, messageId: this.messageId });
         } else if (block?.type === "thinking") {
           this.emit({ type: "thinking" });
         }

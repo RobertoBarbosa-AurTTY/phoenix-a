@@ -85,4 +85,37 @@ describe("proxy", () => {
       up.stop();
     }
   });
+
+  test("counts a forwarded model call and refuses the next one without calling upstream", async () => {
+    const up = upstream();
+    let used = 0;
+    const proxy = startProxy({
+      target: up.origin,
+      admit: () => (used >= 1 ? "limite diário do free esgotado" : undefined),
+      onForward: () => used++,
+    });
+    try {
+      const first = await fetch(`${proxy.url}/v1/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: [] }),
+        signal: AbortSignal.timeout(5000),
+      });
+      expect(first.status).toBe(200);
+      expect(used).toBe(1);
+      expect(up.body()).toContain("messages");
+      const second = await fetch(`${proxy.url}/v1/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+        signal: AbortSignal.timeout(5000),
+      });
+      expect(second.status).toBe(400);
+      expect(await second.text()).toContain("limite diário");
+      expect(used).toBe(1);
+    } finally {
+      proxy.stop();
+      up.stop();
+    }
+  });
 });

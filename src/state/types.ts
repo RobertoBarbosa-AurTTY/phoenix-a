@@ -162,4 +162,6 @@ export interface AppState {
   tickets: boolean;
   /** Prune old tool outputs on providers without a prompt cache (default on). */
   prune: boolean;
+  /** Model calls already made today on SandBase free (UTC day). Shown when that model is in use. */
+  freeUsed?: number;
 }

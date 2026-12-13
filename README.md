@@ -294,6 +294,9 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   resends the conversation. Tool outputs older than the last two turns become a one-line note when
   they are longer than 2000 characters. Claude and paid DeepSeek skip that proxy, so their cache hit
   stays intact.
+- **Free daily cap:** on SandBase free the status bar shows `free N/200` for the UTC day (resets at
+  21:00 in Brasília). At 200 the next message is refused. A free agent stops after 8 tool rounds and
+  cannot spawn a subagent.
 - **Notifications** when Claude finishes or asks for permission while the window is unfocused or
   the tab is in the background: `notify-send`, the X urgency hint (shown by tiling WMs such as
   bspwm) and a `●` on the tab.

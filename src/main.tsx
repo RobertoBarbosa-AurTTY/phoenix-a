@@ -7,6 +7,7 @@ import { render } from "ink";
 import { mouseFilteredStdin, term } from "./lib/terminal.js";
 import { expandHome, loadConfig } from "./lib/system.js";
 import { seedAgents } from "./lib/agents.js";
+import { freeQuota } from "./lib/freeQuota.js";
 import { seedFlows } from "./lib/flows.js";
 import { newTab } from "./state/reducer.js";
 import type { AppState } from "./state/types.js";
@@ -61,6 +62,7 @@ const initial: AppState = {
   agent: config.agent,
   tickets: config.tickets ?? true,
   prune: config.prune ?? true,
+  freeUsed: freeQuota().used,
 };
 
 const mouse = new EventEmitter();

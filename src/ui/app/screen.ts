@@ -216,6 +216,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       // DeepSeek is paid per use: no plan limits to show.
       limits: acpActive?.agent === "grok" ? state.grokLimits : acpActive || isDeepseekModel(model) || isFreeModel(model) ? undefined : state.limits,
       free: isFreeModel(model),
+      freeUsed: state.freeUsed,
       deepseek: isDeepseekModel(model) ? { balance: state.deepseekBalance?.usd, ...deepseekPeak() } : undefined,
       saved: state.saved,
       agent: activeAgent?.name,

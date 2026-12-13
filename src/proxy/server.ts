@@ -22,6 +22,14 @@ interface ProxyOptions {
   target: string;
   /** Prune old tool outputs before forwarding. */
   prune?: boolean;
+  /**
+   * Model POSTs (path contains "messages") are forwarded only when this returns
+   * undefined. A string is refused locally, so a spent daily cap never reaches
+   * the provider and is not retried as a 429.
+   */
+  admit?: () => string | undefined;
+  /** Called once per forwarded model POST. */
+  onForward?: () => void;
 }
 
 /** Headers not forwarded as-is: fetch sets its own framing. */
@@ -38,9 +46,15 @@ function headerObject(h: Headers): Record<string, string> {
   return out;
 }
 
+/** A model call: one of these is what SandBase counts against the daily cap. */
+function isModelPost(req: Request, url: URL): boolean {
+  return req.method === "POST" && url.pathname.includes("messages");
+}
+
 /** Starts (or reuses) a proxy for `target`. */
 export function startProxy(opts: ProxyOptions): ProxyHandle {
-  const key = `${opts.target}|${opts.prune ? "prune" : "raw"}`;
+  const metered = Boolean(opts.admit || opts.onForward);
+  const key = `${opts.target}|${opts.prune ? "prune" : "raw"}|${metered ? "count" : "plain"}`;
   const existing = servers.get(key);
   if (existing) return existing;
 
@@ -52,6 +66,16 @@ export function startProxy(opts: ProxyOptions): ProxyHandle {
     async fetch(req) {
       const inUrl = new URL(req.url);
       const outUrl = `${target}${inUrl.pathname}${inUrl.search}`;
+      if (isModelPost(req, inUrl)) {
+        const refused = opts.admit?.();
+        if (refused) {
+          return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: refused } }), {
+            status: 400,
+            headers: { "content-type": "application/json" },
+          });
+        }
+        opts.onForward?.();
+      }
 
       const headers = new Headers();
       for (const [k, v] of req.headers) {

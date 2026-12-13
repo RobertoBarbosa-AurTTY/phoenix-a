@@ -46,6 +46,7 @@ export type Action =
   | { type: "set-agent"; agent?: string }
   | { type: "set-tickets"; on: boolean }
   | { type: "set-prune"; on: boolean }
+  | { type: "set-free-used"; used: number }
   /** Settings that came from another computer through sync (lib/sync.ts SYNCED_SETTINGS). */
   | { type: "apply-synced"; settings: Partial<Pick<AppState, "theme" | "defaultModel" | "effort" | "details" | "agent" | "redact" | "tickets" | "prune">> }
   | { type: "add-flow"; tabId: string; block: Omit<FlowBlock, "id"> }
@@ -119,6 +120,8 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, tickets: action.on };
     case "set-prune":
       return { ...state, prune: action.on };
+    case "set-free-used":
+      return { ...state, freeUsed: action.used };
     case "apply-synced":
       return { ...state, ...action.settings };
     case "set-default-model":

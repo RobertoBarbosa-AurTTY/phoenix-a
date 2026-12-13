@@ -8,6 +8,7 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { FREE_DAILY_LIMIT, freeQuota, freeResetLabel, noteFreeRequest } from "../lib/freeQuota.js";
 import { configDir } from "../lib/system.js";
 import { startProxy } from "../proxy/server.js";
 
@@ -58,22 +59,32 @@ export async function checkSandbaseKey(key: string): Promise<string | undefined>
 }
 
 /**
- * Environment for `claude` so the session goes to SandBase. With pruning on, the
- * request passes through the local proxy, which shortens old tool outputs.
- * Claude and paid DeepSeek never call this: editing their history would drop the cache hit.
+ * Environment for `claude` so the main session goes to SandBase through the local
+ * proxy. The proxy counts each model call against the daily cap and, when asked,
+ * prunes old tool outputs. Subagents are not pointed at this model: the session
+ * also denies the Agent and Task tools.
  */
 export function sandbaseEnv(model: string, key: string, prune = false): NodeJS.ProcessEnv {
   const name = freeModel(model);
+  const proxy = startProxy({
+    target: BASE_URL,
+    prune,
+    admit: () =>
+      freeQuota().used >= FREE_DAILY_LIMIT
+        ? `limite diário do free esgotado (${FREE_DAILY_LIMIT}/${FREE_DAILY_LIMIT}). Zera às ${freeResetLabel()}.`
+        : undefined,
+    onForward: () => noteFreeRequest(),
+  });
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ANTHROPIC_BASE_URL: prune ? startProxy({ target: BASE_URL, prune: true }).url : BASE_URL,
+    ANTHROPIC_BASE_URL: proxy.url,
     ANTHROPIC_AUTH_TOKEN: key,
     ANTHROPIC_MODEL: name,
     ANTHROPIC_DEFAULT_OPUS_MODEL: name,
     ANTHROPIC_DEFAULT_SONNET_MODEL: name,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: name,
-    CLAUDE_CODE_SUBAGENT_MODEL: name,
   };
   delete env.ANTHROPIC_API_KEY;
+  delete env.CLAUDE_CODE_SUBAGENT_MODEL;
   return env;
 }

@@ -1,3 +1,4 @@
+import { FREE_DAILY_LIMIT, FREE_WARN_AT } from "../lib/freeQuota.js";
 import { compactNumber, type Row, type Seg, fit, graphemes, segsWidth, width, wrapSegs } from "../text/segments.js";
 import { I } from "./icons.js";
 import { shortModel } from "../lib/system.js";
@@ -33,7 +34,7 @@ export function statusRow(
   tab: Tab,
   cols: number,
   t: Theme,
-  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number; agent?: string; deepseek?: DeepseekView; free?: boolean; sync?: "off" | "idle" | "running" | "error" },
+  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number; agent?: string; deepseek?: DeepseekView; free?: boolean; freeUsed?: number; sync?: "off" | "idle" | "running" | "error" },
 ): Row {
   const bg = t.statusBg;
   const pct = tab.contextWindow ? Math.min(1, tab.contextUsed / tab.contextWindow) : 0;
@@ -72,7 +73,7 @@ export function statusRow(
   const usage: Seg[] = app.deepseek
     ? deepseekSegs(app.deepseek, tab.costUsd ?? 0, t)
     : app.free
-      ? [{ text: `${I.gauge} grátis · SandBase`, fg: t.green }]
+      ? [{ text: `${I.gauge} free ${app.freeUsed ?? 0}/${FREE_DAILY_LIMIT}`, fg: (app.freeUsed ?? 0) >= FREE_DAILY_LIMIT ? t.red : (app.freeUsed ?? 0) >= FREE_WARN_AT ? t.yellow : t.green }]
       : limitSegs(app.limits, t);
   left.push(sep, ...usage, { text: " " });
   if (segsWidth(left) > cols) saved.text = `⇄ ≈${compactNumber(app.saved ?? 0)}`; // narrow terminal: short form

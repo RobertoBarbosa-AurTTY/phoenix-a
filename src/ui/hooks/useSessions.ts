@@ -20,6 +20,7 @@ import { ClaudeSession, type SessionEvent, type UserContent } from "../../claude
 import { loadAgents } from "../../lib/agents.js";
 import { flowsPrompt, loadFlows } from "../../lib/flows.js";
 import { machineName } from "../../lib/sync.js";
+import { FREE_DAILY_LIMIT, FREE_TOOL_ROUNDS, FREE_WARN_AT, freeQuota, freeResetLabel, observeTool, subscribeFreeQuota, type ToolBudget } from "../../lib/freeQuota.js";
 import { recordUsage } from "../../lib/usage.js";
 import type { ImageAttachment } from "../../lib/image.js";
 import { notify } from "../../lib/notify.js";
@@ -114,10 +115,12 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
               isDeepseekModel(model) || isFreeModel(model)
                 ? `The model answering here is ${isFreeModel(model) ? `${freeModel(model!)} (through SandBase)` : `DeepSeek ${deepseekModel(model!)}`}, not Claude. If asked who or what you are, say so.`
                 : "",
+              isFreeModel(model) ? "Subagents are off on this model: do not call Agent or Task. Do the work in this session." : "",
               flowsPrompt(loadFlows(target.cwd), machineName()),
             ].filter(Boolean).join("\n\n"),
             tickets: app.tickets,
             protectSecrets: app.redact,
+            noSubagents: isFreeModel(model),
           });
       session.subscribe((e) => onEvent(target.id, session, e));
       sessions.current.set(target.id, session);
@@ -143,6 +146,15 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   /** Sends a message: queued context first, secrets masked, images as content blocks. */
   /** When each tab's current turn started, for the usage history (/gastos). */
   const turnStart = useRef(new Map<string, number>());
+  /** Tool rounds already spent in the current free-agent message. */
+  const toolRounds = useRef(new Map<string, ToolBudget>());
+
+  /** The daily cap is spent: say when it resets and do not start another request. */
+  const freeBlocked = (target: Tab): boolean => {
+    if (!isFreeModel(tabModel(target, stateRef.current)) || freeQuota().used < FREE_DAILY_LIMIT) return false;
+    core.notice(`limite diário do free esgotado (${FREE_DAILY_LIMIT}/${FREE_DAILY_LIMIT}). Zera às ${freeResetLabel()}.`, "error", target.id);
+    return true;
+  };
 
   const send = (target: Tab, text: string, images: ImageAttachment[] = []) => {
     if (isDeepseekModel(tabModel(target, stateRef.current)) && !deepseekKey()) {
@@ -153,6 +165,9 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       core.notice("o modelo free precisa da chave do SandBase: /sandbase abre um popup para informá-la (não passa pelo chat)", "error", target.id);
       return;
     }
+    if (freeBlocked(target)) return;
+    if (target.mode === "agent" && isFreeModel(tabModel(target, stateRef.current))) toolRounds.current.set(target.id, { rounds: 0, stopped: false });
+    else toolRounds.current.delete(target.id);
     if (isDeepseekModel(tabModel(target, stateRef.current))) warnPeak(target.id);
     let full = target.pendingContext.length ? `${target.pendingContext.join("\n\n")}\n\n${text}` : text;
     if (stateRef.current.redact) {
@@ -176,6 +191,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   function flushQueue(tabId: string) {
     const target = findTab(tabId);
     if (!target || target.busy || target.queue.length === 0) return;
+    if (freeBlocked(target)) return;
     const [next] = target.queue;
     dispatch({ type: "dequeue", tabId });
     send(target, next!.text, next!.images);
@@ -224,14 +240,30 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     });
   };
 
-  const latest = useRef({ attention, send, flushQueue, refreshTab, refreshBalance });
-  latest.current = { attention, send, flushQueue, refreshTab, refreshBalance };
+  const latest = useRef({ attention, send, flushQueue, refreshTab, refreshBalance, notice: core.notice });
+  latest.current = { attention, send, flushQueue, refreshTab, refreshBalance, notice: core.notice };
 
   const onEvent = useCallback((tabId: string, session: Session, event: SessionEvent) => {
     const current = findTab(tabId);
     if (!current) return;
-    const { attention, refreshTab } = latest.current;
+    const { attention, refreshTab, notice } = latest.current;
     if (event.type === "result" || event.type === "tool-result") listeners.current.ticketsChanged();
+
+    const budget = toolRounds.current.get(tabId);
+    if (budget?.stopped && event.type === "permission") {
+      session.respond(event.requestId, { behavior: "deny", message: `Limite de ${FREE_TOOL_ROUNDS} voltas de ferramenta nesta mensagem.` });
+      dispatch({ type: "permission-done", tabId, allowed: false });
+      return;
+    }
+    if (budget && event.type === "tool-start") {
+      const next = observeTool(budget, event.messageId || event.id);
+      const justStopped = next.stopped && !budget.stopped;
+      toolRounds.current.set(tabId, next);
+      if (justStopped) {
+        session.interrupt();
+        notice(`free: ${FREE_TOOL_ROUNDS} voltas de ferramenta nesta mensagem. O que já foi feito ficou no chat; mande outra para continuar.`, "info", tabId);
+      }
+    }
 
     if (event.type === "permission" && current.alwaysAllow.includes(event.toolName)) {
       session.respond(event.requestId, { behavior: "allow", updatedInput: event.input });
@@ -326,6 +358,19 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   // Tokens saved today by the triagem MCP, for the status bar.
   useEffect(() => {
     savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
+  }, []);
+
+  // SandBase free: the proxy counts every model call. The bar follows that number.
+  useEffect(() => {
+    const show = (used: number) => dispatch({ type: "set-free-used", used });
+    show(freeQuota().used);
+    return subscribeFreeQuota((q) => {
+      show(q.used);
+      if (q.used === FREE_WARN_AT) {
+        const tabId = stateRef.current.tabs[stateRef.current.active]?.id;
+        if (tabId) latest.current.notice(`free: ${q.used} de ${FREE_DAILY_LIMIT} pedidos hoje. Zera às ${freeResetLabel()}.`, "info", tabId);
+      }
+    });
   }, []);
 
   // With Grok as the active tab's model, the usage bar shows its weekly pool from the start.
