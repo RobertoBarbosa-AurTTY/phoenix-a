@@ -15,6 +15,9 @@
 import { grokUsage, isGrokModel } from "../../providers/grok.js";
 import { acpProviderFor, imageRoots } from "../../providers/index.js";
 import { tabModel } from "../../state/reducer.js";
+import { deepseekBalance, deepseekPeak, deepseekPeakHoursLocal, deepseekRate, isDeepseekModel } from "../../providers/deepseek.js";
+import { usd } from "../chrome.js";
+import { openModels, pickModel } from "./models.js";
 import { openImage, resolveImage } from "../../lib/imagePreview.js";
 import type { TicketStatus } from "../../lib/tickets.js";
 import { copyToClipboard } from "../../lib/clipboard.js";
@@ -172,6 +175,17 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "srcmention":
       return overlay?.kind === "source" ? ws.mentionSource(overlay.path, overlay.line) : undefined;
 
+    // ---- model picker
+    case "models":
+      return openModels(ctl);
+    case "modelpick": {
+      if (overlay?.kind !== "models") return;
+      const i = Number(rest);
+      // First click selects, a click on the selected row uses it.
+      if (i !== overlay.index) return setOverlay({ ...overlay, index: i });
+      return pickModel(ctl, i);
+    }
+
     // ---- agents
     case "agents":
       return agents.openAgents();
@@ -242,6 +256,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     // ---- plan usage (status bar)
     case "usage": {
       const model = tabModel(tab, state, agents.activeAgent?.model);
+      if (isDeepseekModel(model)) return deepseekReport(ctl, model!);
       if (acpProviderFor(model)?.agent === "copilot") {
         return notice("o Copilot não informa o uso do plano por aqui; veja em github.com/settings/copilot");
       }
@@ -257,4 +272,22 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return sessions.send(tab, "/usage");
     }
   }
+}
+
+/** DeepSeek bills per token: balance (asked fresh), this conversation's estimate, current prices and peak hours. */
+export function deepseekReport(ctl: Ctl, model: string): void {
+  const { tab, dispatch, notice } = ctl.core;
+  const { peak, until } = deepseekPeak();
+  const r = deepseekRate(model);
+  const when = until.toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  void deepseekBalance().then((balance) => {
+    if (balance !== undefined) dispatch({ type: "set-deepseek-balance", usd: balance });
+    // One notice per line: notices are drawn as a single wrapped line.
+    for (const line of [
+      `DeepSeek · saldo ${balance === undefined ? "indisponível" : `$${balance.toFixed(2)}`} · esta conversa ≈ ${usd(tab.costUsd ?? 0)}`,
+      `${peak ? "pico (preço cheio)" : "fora de pico (metade do preço)"} até ${when} · agora: entrada $${r.miss.toFixed(3)}/M (cache $${r.hit.toFixed(4)}/M) · saída $${r.out.toFixed(2)}/M`,
+      `pico: seg–sex ${deepseekPeakHoursLocal()} (fim de semana é sempre fora de pico)`,
+    ])
+      notice(line);
+  });
 }

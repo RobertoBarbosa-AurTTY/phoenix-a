@@ -12,6 +12,7 @@ import { agentsRows } from "./agents.js";
 import type { OverlayContext } from "./context.js";
 import { fileEditorRows } from "./fileEditor.js";
 import { flowsRows } from "./flows.js";
+import { modelsRows } from "./models.js";
 import { helpRows, paletteRows, promptRows } from "./simple.js";
 import { sourceRows } from "./source.js";
 import { ticketsRows } from "./tickets.js";
@@ -31,6 +32,8 @@ export function overlayRows(o: Overlay, ctx: OverlayContext): Row[] {
       return ticketsRows(o.index, o.all, ctx);
     case "agents":
       return agentsRows(o.index, ctx);
+    case "models":
+      return modelsRows(o.index, ctx);
     case "palette":
       return paletteRows(o, ctx);
     case "prompt":

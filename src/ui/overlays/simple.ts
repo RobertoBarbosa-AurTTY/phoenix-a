@@ -24,6 +24,8 @@ const PROMPT_TITLES: Record<Extract<Overlay, { kind: "prompt" }>["purpose"], str
   "new-ticket": "novo ticket",
   "ticket-result": "ticket",
   model: "modelo",
+  "deepseek-key": "DeepSeek",
+  "sandbase-key": "SandBase",
 };
 
 export function promptRows(o: Extract<Overlay, { kind: "prompt" }>, ctx: OverlayContext): Row[] {
@@ -33,7 +35,7 @@ export function promptRows(o: Extract<Overlay, { kind: "prompt" }>, ctx: Overlay
     { segs: [{ text: o.title, fg: t.text }] },
     blankRow(),
     // A secret is typed blind: only dots are drawn.
-    ...inputRows({ editor: o.purpose === "secret" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
+    ...inputRows({ editor: o.purpose === "secret" || o.purpose === "deepseek-key" || o.purpose === "sandbase-key" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
   ];
   if (o.error) body.push({ segs: [{ text: o.error, fg: t.red }] });
   return boxRows(PROMPT_TITLES[o.purpose], body, chatOuterW, t, boxW);

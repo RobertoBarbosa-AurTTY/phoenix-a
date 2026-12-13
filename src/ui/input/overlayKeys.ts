@@ -1,4 +1,10 @@
 /** Keys while an overlay is open: each overlay owns the keyboard until it closes. */
+import { checkDeepseekKey, deepseekKeyPath, isDeepseekModel, saveDeepseekKey } from "../../providers/deepseek.js";
+import { tabModel } from "../../state/reducer.js";
+import { checkSandbaseKey, isFreeModel, sandbaseKeyPath, saveSandbaseKey } from "../../providers/sandbase.js";
+import { MODEL_CHOICES } from "../../providers/models.js";
+import { pickModel } from "./models.js";
+import { tildePath } from "../../lib/system.js";
 import { agentId, createAgent } from "../../lib/agents.js";
 import { createFlow } from "../../lib/flows.js";
 import { clipboardText } from "../../lib/image.js";
@@ -83,6 +89,14 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     return;
   }
 
+  if (o.kind === "models") {
+    const count = MODEL_CHOICES.length + 1;
+    if (up(key, input)) return setOverlay({ ...o, index: Math.max(0, o.index - 1) });
+    if (down(key, input)) return setOverlay({ ...o, index: Math.min(count - 1, o.index + 1) });
+    if (key.return) return pickModel(ctl, o.index);
+    return;
+  }
+
   if (o.kind === "source") {
     if (input === "@" || key.return) return ctl.workspace.mentionSource(o.path, o.line);
     return;
@@ -106,6 +120,14 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
 
   // prompt
   if (key.return) return submitPrompt(ctl, o);
+  // ctrl+v pastes into the prompt (e.g. an API key); one line only.
+  if (key.ctrl && input === "v") {
+    void clipboardText().then((text) => {
+      const clean = text.replace(/[\r\n]/g, "").trim();
+      if (clean) setOverlay((cur) => (cur?.kind === "prompt" ? { ...cur, editor: ed.insert(cur.editor, clean), error: undefined } : cur));
+    });
+    return;
+  }
   const next = editKey(o.editor, input, key, false);
   if (next) setOverlay({ ...o, editor: next, error: undefined });
 }
@@ -124,6 +146,37 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
     case "secret":
       ws.setSecret(o.name!, value);
       break;
+    case "deepseek-key": {
+      if (!value.trim()) return setOverlay({ ...o, error: "cole a chave (começa com sk-)" });
+      setOverlay({ ...o, error: "verificando a chave…" });
+      void checkDeepseekKey(value).then((error) => {
+        if (error) return setOverlay((cur) => (cur?.kind === "prompt" && cur.purpose === "deepseek-key" ? { ...cur, error } : cur));
+        setOverlay(null);
+        saveDeepseekKey(value);
+        // DeepSeek sessions started with the old key keep using it: they restart (resuming) on the next message.
+        for (const t of core.state.tabs) if (isDeepseekModel(tabModel(t, core.state))) ctl.sessions.stopSession(t.id);
+        core.notice(`chave do DeepSeek salva em ${tildePath(deepseekKeyPath())} (só você lê)`);
+        // Opened from the model picker: switch to the chosen DeepSeek model right away.
+        if (o.name) ws.setModel(o.name);
+        else core.notice("escolha o DeepSeek em /modelo para usar nesta aba");
+      });
+      return;
+    }
+    case "sandbase-key": {
+      if (!value.trim()) return setOverlay({ ...o, error: "cole a chave do SandBase" });
+      setOverlay({ ...o, error: "verificando a chave…" });
+      void checkSandbaseKey(value).then((error) => {
+        if (error) return setOverlay((cur) => (cur?.kind === "prompt" && cur.purpose === "sandbase-key" ? { ...cur, error } : cur));
+        setOverlay(null);
+        saveSandbaseKey(value);
+        // Free sessions started with the old key keep using it: they restart (resuming) on the next message.
+        for (const t of core.state.tabs) if (isFreeModel(tabModel(t, core.state))) ctl.sessions.stopSession(t.id);
+        core.notice(`chave do SandBase salva em ${tildePath(sandbaseKeyPath())} (só você lê)`);
+        if (o.name) ws.setModel(o.name);
+        else core.notice("escolha DeepSeek Free em /modelo para usar nesta aba");
+      });
+      return;
+    }
     case "new-flow": {
       const name = value.trim();
       const id = agentId(name);

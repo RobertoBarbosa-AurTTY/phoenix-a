@@ -27,6 +27,8 @@ import { TICKETS_PROMPT } from "../../lib/tickets.js";
 import { grokUsage, isGrokModel } from "../../providers/grok.js";
 import { acpProviderFor, newAcpSession, sessionAgent } from "../../providers/index.js";
 import { type SessionExtra, tabModel } from "../../state/reducer.js";
+import { freeModel, isFreeModel, sandbaseEnv, sandbaseKey } from "../../providers/sandbase.js";
+import { deepseekBalance, deepseekCost, deepseekEnv, deepseekKey, deepseekModel, deepseekPeak, isDeepseekModel } from "../../providers/deepseek.js";
 import type { Tab, ToolBlock } from "../../state/types.js";
 import type { Session } from "../app/types.js";
 import * as ed from "../editor.js";
@@ -91,18 +93,25 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       const agent = app.agent ? loadAgents(target.cwd).find((a) => a.id === app.agent) : undefined;
       const model = tabModel(target, app, agent?.model);
       const acp = acpProviderFor(model);
+      const dsKey = isDeepseekModel(model) ? deepseekKey() : undefined;
+      const sbKey = isFreeModel(model) ? sandbaseKey() : undefined;
       const session = acp
         ? newAcpSession(acp, { cwd: target.cwd, model, resume: target.sessionId })
         : new ClaudeSession({
             cwd: target.cwd,
             // A Grok or Copilot conversation id means nothing to Claude: it starts its own.
             resume: sessionAgent(target.sessionId) ? undefined : target.sessionId,
-            model,
+            model: isDeepseekModel(model) ? deepseekModel(model!) : isFreeModel(model) ? freeModel(model!) : model,
+            env: isDeepseekModel(model) && dsKey ? deepseekEnv(model!, dsKey) : isFreeModel(model) && sbKey ? sandbaseEnv(model!, sbKey) : undefined,
             effort: agent?.effort ?? app.effort,
             chatMode: target.mode === "chat",
             appendSystemPrompt: [
               agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT,
               app.tickets ? TICKETS_PROMPT : "",
+              // Claude Code's own prompt says the model is Claude; under DeepSeek that is not true.
+              isDeepseekModel(model) || isFreeModel(model)
+                ? `The model answering here is ${isFreeModel(model) ? `${freeModel(model!)} (through SandBase)` : `DeepSeek ${deepseekModel(model!)}`}, not Claude. If asked who or what you are, say so.`
+                : "",
               flowsPrompt(loadFlows(target.cwd)),
             ].filter(Boolean).join("\n\n"),
             tickets: app.tickets,
@@ -131,6 +140,15 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
 
   /** Sends a message: queued context first, secrets masked, images as content blocks. */
   const send = (target: Tab, text: string, images: ImageAttachment[] = []) => {
+    if (isDeepseekModel(tabModel(target, stateRef.current)) && !deepseekKey()) {
+      core.notice("o DeepSeek precisa da sua chave de API: /deepseek abre um popup para informá-la (não passa pelo chat)", "error", target.id);
+      return;
+    }
+    if (isFreeModel(tabModel(target, stateRef.current)) && !sandbaseKey()) {
+      core.notice("o modelo free precisa da chave do SandBase: /sandbase abre um popup para informá-la (não passa pelo chat)", "error", target.id);
+      return;
+    }
+    if (isDeepseekModel(tabModel(target, stateRef.current))) warnPeak(target.id);
     let full = target.pendingContext.length ? `${target.pendingContext.join("\n\n")}\n\n${text}` : text;
     if (stateRef.current.redact) {
       const r = redact(full, target.cwd);
@@ -177,8 +195,31 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
 
   // Session callbacks are subscribed once per session; they reach the current
   // render's functions through this ref instead of closing over stale ones.
-  const latest = useRef({ attention, send, flushQueue, refreshTab });
-  latest.current = { attention, send, flushQueue, refreshTab };
+  // ---- DeepSeek: paid per use, so its balance and peak hours are watched.
+  const peakWarned = useRef(0);
+  /** Once per peak window, a note that each message costs double until it ends. */
+  const warnPeak = (tabId: string) => {
+    const { peak, until } = deepseekPeak();
+    if (!peak || peakWarned.current === until.getTime()) return;
+    peakWarned.current = until.getTime();
+    const end = until.toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    core.notice(`horário de pico do DeepSeek: o preço está em dobro até ${end}`, "info", tabId);
+  };
+  const lowWarned = useRef(false);
+  /** Asks DeepSeek for the balance; warns once when it drops under $0.50. */
+  const refreshBalance = () => {
+    void deepseekBalance().then((usd) => {
+      if (usd === undefined) return;
+      dispatch({ type: "set-deepseek-balance", usd });
+      if (usd < 0.5 && !lowWarned.current) {
+        lowWarned.current = true;
+        core.notice(`saldo do DeepSeek baixo: $${usd.toFixed(2)}. Recarregue em platform.deepseek.com/top_up`, "error");
+      }
+    });
+  };
+
+  const latest = useRef({ attention, send, flushQueue, refreshTab, refreshBalance });
+  latest.current = { attention, send, flushQueue, refreshTab, refreshBalance };
 
   const onEvent = useCallback((tabId: string, session: Session, event: SessionEvent) => {
     const current = findTab(tabId);
@@ -219,6 +260,10 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       dispatch({ type: "set-commands", commands: event.slashCommands });
     }
 
+    if (event.type === "result" && event.turnTokens && isDeepseekModel(tabModel(current, stateRef.current))) {
+      dispatch({ type: "add-cost", tabId, usd: deepseekCost(event.turnTokens) });
+      latest.current.refreshBalance();
+    }
     if (event.type === "result") {
       refreshTab(current);
       // Claude Code does not name `claude -p` sessions: ask Haiku for a title from the conversation.
@@ -255,9 +300,10 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   const activeModel = tabModel(tab, state);
   useEffect(() => {
     if (isGrokModel(activeModel)) grokUsage().then((limits) => limits && dispatch({ type: "set-limits", limits }));
+    if (isDeepseekModel(activeModel)) latest.current.refreshBalance();
   }, [activeModel]);
 
-  return { sessions, refreshTab, getSession, stopSession, restartIdleSessions, stopAll, send, flushQueue, interrupt, answerPermission };
+  return { sessions, refreshTab, getSession, stopSession, restartIdleSessions, stopAll, send, flushQueue, interrupt, answerPermission, refreshBalance };
 }
 
 export type Sessions = ReturnType<typeof useSessions>;

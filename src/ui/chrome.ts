@@ -33,7 +33,7 @@ export function statusRow(
   tab: Tab,
   cols: number,
   t: Theme,
-  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number; agent?: string },
+  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number; agent?: string; deepseek?: DeepseekView; free?: boolean },
 ): Row {
   const bg = t.statusBg;
   const pct = tab.contextWindow ? Math.min(1, tab.contextUsed / tab.contextWindow) : 0;
@@ -48,7 +48,7 @@ export function statusRow(
     { text: " " },
     { text: ` ${I.agent} ${app.agent ?? "padrão"} ▾ `, fg: t.bg, bg: app.agent ? t.purple : t.line, bold: true, action: "agents" },
     { text: "  " },
-    { text: shortModel(tab.model ?? app.defaultModel), fg: t.text },
+    { text: `${shortModel(tab.model ?? app.defaultModel)} ▾`, fg: t.text, action: "models" },
     { text: ` · ${EFFORT_LABEL[app.effort] ?? app.effort}`, fg: app.effort === "low" ? t.green : t.dim },
     sep,
     { text: "ctx ", fg: t.text },
@@ -61,7 +61,12 @@ export function statusRow(
   const saved: Seg = { text: `⇄ ≈${compactNumber(app.saved ?? 0)} poupados hoje`, fg: t.green };
   if (app.saved) left.push(sep, saved);
   if (tab.branch) left.push(sep, { text: `${I.branch} ${tab.branch}`, fg: t.purple });
-  left.push(sep, ...limitSegs(app.limits, t), { text: " " });
+  const usage: Seg[] = app.deepseek
+    ? deepseekSegs(app.deepseek, tab.costUsd ?? 0, t)
+    : app.free
+      ? [{ text: `${I.gauge} grátis · SandBase`, fg: t.green }]
+      : limitSegs(app.limits, t);
+  left.push(sep, ...usage, { text: " " });
   if (segsWidth(left) > cols) saved.text = `⇄ ≈${compactNumber(app.saved ?? 0)}`; // narrow terminal: short form
   const right: Seg[] = [
     { text: "^k comandos", fg: t.dim, action: "palette" },
@@ -74,6 +79,36 @@ export function statusRow(
     { text: " " },
   ];
   return { segs: spread(left, right, cols, bg), bg };
+}
+
+/** What the status bar shows for DeepSeek, which bills per token instead of a plan. */
+export interface DeepseekView {
+  balance?: number;
+  peak: boolean;
+  /** When peak (or off-peak) ends. */
+  until: Date;
+}
+
+/** Cents need more digits than dollars to move at all. */
+export function usd(v: number): string {
+  return `$${v.toFixed(v < 0.01 ? 4 : v < 1 ? 3 : 2)}`;
+}
+
+/** "saldo $1.97 · conversa $0.004 · pico 2× até 07:00" */
+function deepseekSegs(d: DeepseekView, cost: number, t: Theme): Seg[] {
+  const balColor = d.balance === undefined ? t.dim : d.balance < 0.5 ? t.red : d.balance < 1 ? t.yellow : t.green;
+  const soon = d.until.getTime() - Date.now() < 20 * 60 * 60_000;
+  const when = d.until.toLocaleString("pt-BR", soon ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return [
+    { text: `${I.gauge} saldo `, fg: t.dim, action: "usage" },
+    { text: d.balance === undefined ? "—" : `$${d.balance.toFixed(2)}`, fg: balColor, action: "usage" },
+    { text: " · conversa ", fg: t.dim, action: "usage" },
+    { text: usd(cost), fg: t.text, action: "usage" },
+    { text: " · ", fg: t.dim, action: "usage" },
+    d.peak
+      ? { text: `pico 2× até ${when}`, fg: t.yellow, bold: true, action: "usage" }
+      : { text: `fora de pico até ${when}`, fg: t.green, action: "usage" },
+  ];
 }
 
 /** "plano: sessão ━━━ 33% · semana ━━━ 54%"; dim when the numbers are over an hour old. */

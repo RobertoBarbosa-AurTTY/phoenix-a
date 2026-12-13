@@ -19,7 +19,7 @@ export interface DiffInfo {
 }
 
 /** Who answered, when it was not Claude. */
-export type Agent = "grok" | "copilot";
+export type Agent = "grok" | "copilot" | "deepseek";
 
 export type Block =
   | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[] }
@@ -120,6 +120,8 @@ export interface Tab {
   tasks: Task[];
   tokensIn: number;
   tokensOut: number;
+  /** Estimated USD this conversation spent on DeepSeek (Claude, Grok and Copilot are plans, not counted). */
+  costUsd?: number;
   contextUsed: number;
   contextWindow: number;
   branch?: string;
@@ -145,6 +147,8 @@ export interface AppState {
   limits?: import("../claude/session.js").PlanLimits;
   /** Grok plan usage, shown when the active model is Grok. */
   grokLimits?: import("../claude/session.js").PlanLimits;
+  /** DeepSeek account balance in USD, as its API last reported it. */
+  deepseekBalance?: { usd: number; at: number };
   /** Estimated tokens the triagem MCP kept out of Claude today. */
   saved?: number;
   sidebarMini?: boolean;

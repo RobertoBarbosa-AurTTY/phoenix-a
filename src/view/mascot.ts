@@ -64,3 +64,26 @@ export function mascotLines(tick: number): string[] {
   // Breathing: the body sits one row lower for half of each 8-tick beat (not while waving).
   return !waving && k % 8 >= 4 ? ["", ...art] : [...art, ""];
 }
+
+/** DeepSeek's whale logo on the welcome screen, traced from the official mark into quadrant blocks. */
+const WHALE = [
+  "           ▗▄▄▖    █        ",
+  "   ▗▄█████████    ▐██▄    ▗▟",
+  "  ▟███████████▙▖   ███▙▟███▛",
+  " ▟██████████████▙  ▝███████▘",
+  "▐█████████████████▖ ▝███▀▀  ",
+  "██    ▀▜██████▛▀▜██▙▟██▌    ",
+  "██       ▀█████▗ ▝█████▘    ",
+  "██▖       ▝▜████▖ ▐████     ",
+  "▐█▙         ▜█████████▘     ",
+  " ██▙         ▜███████▛      ",
+  " ▝██▙    ▄▄   ▜█████▘       ",
+  "  ▝▜██▄  ▐██▄  ▀███▙▄       ",
+  "    ▀█████████▙▄▟▀▀██▀      ",
+  "      ▝▀▜█████▀▀            ",
+] as const;
+
+/** The DeepSeek whale, static (the trailing blank row keeps the same height as the animated marks). */
+export function deepseekLines(_tick?: number): string[] {
+  return [...WHALE, ""];
+}

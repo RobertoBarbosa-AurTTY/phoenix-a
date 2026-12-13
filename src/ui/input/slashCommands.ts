@@ -9,6 +9,10 @@ import { loadFlows } from "../../lib/flows.js";
 import { nextEffort } from "../app/commands.js";
 import type { Ctl } from "../app/controller.js";
 import * as ed from "../editor.js";
+import { openModels } from "./models.js";
+import { deepseekReport } from "./actions.js";
+import { isDeepseekModel } from "../../providers/deepseek.js";
+import { tabModel } from "../../state/reducer.js";
 
 export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
   const { core, view, workspace: ws, agents, flows, tickets, logs } = ctl;
@@ -52,7 +56,22 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
     case "modelo":
     case "model":
       if (arg) ws.setModel(arg);
-      else view.setOverlay({ kind: "prompt", purpose: "model", title: "Modelo desta aba (ex.: opus, sonnet, haiku, grok, copilot; vazio = padrão)", editor: ed.emptyEditor });
+      else openModels(ctl);
+      return true;
+    case "custo":
+    case "cost":
+    case "usage": {
+      // DeepSeek bills per token: Claude Code's /cost would price it as Claude.
+      const model = tabModel(tab, state, agents.activeAgent?.model);
+      if (!isDeepseekModel(model)) return false;
+      deepseekReport(ctl, model!);
+      return true;
+    }
+    case "deepseek":
+      view.setOverlay({ kind: "prompt", purpose: "deepseek-key", title: "Chave de API do DeepSeek (fica só neste computador, fora do chat)", editor: ed.emptyEditor });
+      return true;
+    case "sandbase":
+      view.setOverlay({ kind: "prompt", purpose: "sandbase-key", title: "Chave de API do SandBase (fica só neste computador, fora do chat)", editor: ed.emptyEditor });
       return true;
     case "segredo":
     case "secret":

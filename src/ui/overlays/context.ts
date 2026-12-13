@@ -27,6 +27,8 @@ export interface OverlayContext {
   flows: Flow[];
   projectTickets: Ticket[];
   pendingTickets: Ticket[];
+  /** Model of the active tab (for the model picker). */
+  tabModel?: string;
   /** Palette entries matching the current query. */
   paletteFiltered: PaletteAction[];
 }

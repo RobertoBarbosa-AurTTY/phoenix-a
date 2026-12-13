@@ -4,6 +4,7 @@ import readline from "node:readline";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ticketsDir } from "../lib/tickets.js";
+import type { ModelTokens } from "../providers/deepseek.js";
 
 /** A content block of an assistant message, as Claude Code reports it. */
 export type ContentBlock =
@@ -50,6 +51,8 @@ export type SessionEvent =
       text?: string;
       usage: Usage;
       contextWindow?: number;
+      /** Tokens per model in this turn only, subagents and background calls included. */
+      turnTokens?: Record<string, ModelTokens>;
     }
   | { type: "exit"; code: number | null; error?: string }
   | { type: "limits"; limits: PlanLimits };
@@ -82,6 +85,8 @@ export interface SessionOptions {
   protectSecrets?: boolean;
   /** Start the tickets MCP server so Claude records demands in the vault. */
   tickets?: boolean;
+  /** Environment for `claude` (e.g. pointing it at DeepSeek); default: ours. */
+  env?: NodeJS.ProcessEnv;
 }
 
 const TICKETS_SERVER = fileURLToPath(new URL("../mcp/tickets.ts", import.meta.url));
@@ -100,6 +105,8 @@ export class ClaudeSession {
   private proc?: ChildProcessWithoutNullStreams;
   private listeners = new Set<(e: SessionEvent) => void>();
   private messageId = "";
+  /** Claude Code's `modelUsage` adds up over the whole process: the last totals, to get each turn's share. */
+  private modelTotals: Record<string, ModelTokens> = {};
   private streamed = new Set<string>();
   private stderr = "";
   /** Processes we ended ourselves: their exit is not an error. */
@@ -164,7 +171,7 @@ export class ClaudeSession {
     // Secrets files stay out of the conversation unless the user turns the filter off.
     if (this.options.protectSecrets) args.push("--disallowedTools", "Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Read(**/.env.*)");
 
-    const proc = spawn("claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: process.env });
+    const proc = spawn("claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: this.options.env ?? process.env });
     this.proc = proc;
     this.stderr = "";
 
@@ -283,7 +290,15 @@ export class ClaudeSession {
       }
 
       case "result": {
-        const models = Object.values(msg.modelUsage ?? {}) as { contextWindow?: number }[];
+        const totals = (msg.modelUsage ?? {}) as Record<string, ModelTokens & { contextWindow?: number }>;
+        const models = Object.values(totals);
+        const turnTokens: Record<string, ModelTokens> = {};
+        for (const [name, u] of Object.entries(totals)) {
+          const prev = this.modelTotals[name] ?? {};
+          const d = (k: keyof ModelTokens) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0));
+          turnTokens[name] = { inputTokens: d("inputTokens"), outputTokens: d("outputTokens"), cacheReadInputTokens: d("cacheReadInputTokens"), cacheCreationInputTokens: d("cacheCreationInputTokens") };
+        }
+        this.modelTotals = totals;
         this.emit({
           type: "result",
           sessionId: msg.session_id,
@@ -291,6 +306,7 @@ export class ClaudeSession {
           text: typeof msg.result === "string" ? msg.result : undefined,
           usage: msg.usage ?? {},
           contextWindow: models.find((m) => m.contextWindow)?.contextWindow,
+          turnTokens,
         });
         return;
       }

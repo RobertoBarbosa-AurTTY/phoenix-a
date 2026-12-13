@@ -146,6 +146,13 @@ stale information.
 - `providers/acp.ts`: a generic Agent Client Protocol session. `grok.ts` and `copilot.ts` are
   thin providers on top of it. `providers/index.ts` picks one from the model name (`grok…`,
   `copilot…`).
+- **DeepSeek** (`providers/deepseek.ts`) is not a separate backend: it is the same Claude Code
+  session with `ANTHROPIC_BASE_URL` pointed at DeepSeek's Anthropic-compatible API, so tools,
+  permissions and resume behave as with Claude. The key comes from `$DEEPSEEK_API_KEY` or
+  `~/.config/phoenix-a/deepseek.key` (mode 600, written by `/deepseek` or the model picker).
+- **Model picker** (`/modelo`, the palette, or a click on the model in the status bar):
+  `providers/models.ts` lists the choices and checks whether each backend can run;
+  `ui/input/models.ts` opens it and applies a choice; "outro…" accepts any model name.
 - **Each tab has its own model** (`Tab.modelOverride`, saved per directory as `tabModels` in the
   config). This way one tab can talk to Claude, another to Grok and another to Copilot at the same
   time. Always ask `tabModel(tab, state, agentModel)` (in `state/reducer.ts`) which model a tab

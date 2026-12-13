@@ -8,7 +8,7 @@ import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows
 import type { Theme } from "../theme.js";
 import type { Agent, Block, DiffInfo, FlowBlock, FlowStep, Permission, Tab, ToolBlock } from "../state/types.js";
 import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
-import { MASCOT_WIDTH, copilotLines, grokLines, mascotLines } from "./mascot.js";
+import { MASCOT_WIDTH, copilotLines, deepseekLines, grokLines, mascotLines } from "./mascot.js";
 
 export interface ChatLayout {
   rows: Row[];
@@ -704,8 +704,8 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
   };
   return [
     blankRow(),
-    ...(ctx.agent === "grok" ? grokLines(ctx.tick ?? 0) : ctx.agent === "copilot" ? copilotLines(ctx.tick ?? 0) : mascotLines(ctx.tick ?? 0)).map((line) =>
-      center([{ text: line || " ".repeat(MASCOT_WIDTH), fg: ctx.agent ? t.text : t.accent }]),
+    ...(ctx.agent === "grok" ? grokLines(ctx.tick ?? 0) : ctx.agent === "copilot" ? copilotLines(ctx.tick ?? 0) : ctx.agent === "deepseek" ? deepseekLines(ctx.tick ?? 0) : mascotLines(ctx.tick ?? 0)).map((line) =>
+      center([{ text: line || " ".repeat(MASCOT_WIDTH), fg: ctx.agent === "deepseek" ? t.blue : ctx.agent ? t.text : t.accent }]),
     ),
     center([{ text: tab.cwd, fg: t.dim }]),
     blankRow(),

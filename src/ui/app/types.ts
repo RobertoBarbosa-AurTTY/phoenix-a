@@ -21,7 +21,7 @@ export type InkKey = Key;
 export type Focus = "input" | "chat" | "sidebar" | "logs";
 
 /** What a one-line prompt overlay is asking for; decides what ⏎ does with the text. */
-export type PromptPurpose = "new-tab" | "model" | "secret" | "new-agent" | "new-ticket" | "ticket-result" | "new-flow";
+export type PromptPurpose = "new-tab" | "model" | "secret" | "new-agent" | "new-ticket" | "ticket-result" | "new-flow" | "deepseek-key" | "sandbase-key";
 
 /** Where the .md file editor returns on esc (and which list it reloads on save). */
 export type FileEditorBack = "agents" | "tickets" | "flows";
@@ -33,6 +33,8 @@ export type Overlay =
   /** Preview of the code at a stack-trace location. */
   | { kind: "source"; path: string; line: number }
   | { kind: "prompt"; purpose: PromptPurpose; ticket?: number; status?: TicketStatus; title: string; editor: ed.Editor; error?: string; name?: string }
+  /** Model picker for the active tab: MODEL_CHOICES, then "outro…" (type a name). */
+  | { kind: "models"; index: number }
   /** Agent picker: index 0 is the default style, then loadAgents order. */
   | { kind: "agents"; index: number }
   /** Tickets of the current project; `all` also shows finished and cancelled ones. */

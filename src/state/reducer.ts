@@ -3,6 +3,7 @@ import type { PlanLimits, SessionEvent } from "../claude/session.js";
 import type { AppState, Block, FlowBlock, Conversation, DiffInfo, Mode, QueuedMessage, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
 import { sessionAgent } from "../providers/index.js";
+import { isDeepseekModel } from "../providers/deepseek.js";
 
 export type Action =
   | { type: "session"; tabId: string; event: SessionEvent; extra?: SessionExtra }
@@ -38,6 +39,8 @@ export type Action =
   | { type: "set-commands"; commands: string[] }
   | { type: "set-limits"; limits: PlanLimits }
   | { type: "set-saved"; saved: number }
+  | { type: "set-deepseek-balance"; usd: number }
+  | { type: "add-cost"; tabId: string; usd: number }
   | { type: "set-agent"; agent?: string }
   | { type: "set-tickets"; on: boolean }
   | { type: "add-flow"; tabId: string; block: Omit<FlowBlock, "id"> }
@@ -118,6 +121,10 @@ export function reducer(state: AppState, action: Action): AppState {
       return action.limits.source === "grok" ? { ...state, grokLimits: action.limits } : { ...state, limits: action.limits };
     case "set-saved":
       return { ...state, saved: action.saved };
+    case "set-deepseek-balance":
+      return { ...state, deepseekBalance: { usd: action.usd, at: Date.now() } };
+    case "add-cost":
+      return { ...state, tabs: state.tabs.map((t) => (t.id === action.tabId ? { ...t, costUsd: (t.costUsd ?? 0) + action.usd } : t)) };
   }
   return {
     ...state,
@@ -239,7 +246,9 @@ function tabReducer(tab: Tab, action: Action): Tab {
 function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
   const diffs = extra.diffs ?? {};
   // Blocks remember who answered, so the bubble names the right agent even after a model switch.
-  const agent = sessionAgent(tab.sessionId);
+  // DeepSeek runs inside Claude Code, so only the model the session reported tells it apart.
+  // (the free model reports SandBase's name, "deepseek/…").
+  const agent = sessionAgent(tab.sessionId) ?? (isDeepseekModel(tab.model) || tab.model?.startsWith("deepseek/") ? "deepseek" : undefined);
   const by = agent ? { agent } : {};
   switch (e.type) {
     case "init":

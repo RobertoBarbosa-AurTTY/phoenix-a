@@ -21,7 +21,9 @@ export const LOCAL_COMMANDS: Command[] = [
   { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },
   { name: "tickets", description: "tickets de demanda no Obsidian: pendentes, finalizar, cancelar · /tickets on|off" },
   { name: "orquestracao", description: "regras e fluxos para todo agente (ex.: ao finalizar → testes → commit → push)" },
-  { name: "modelo", description: "troca o modelo desta aba; cada aba tem o seu (ex.: /modelo sonnet, /modelo grok, /modelo copilot)" },
+  { name: "modelo", description: "troca o modelo desta aba; cada aba tem o seu (ex.: /modelo sonnet, /modelo grok, /modelo copilot, /modelo deepseek, /modelo free)" },
+  { name: "deepseek", description: "informa a chave de API do DeepSeek num popup (depois: /modelo deepseek ou deepseek-v4-pro)" },
+  { name: "sandbase", description: "informa a chave do SandBase num popup (depois: /modelo free)" },
   { name: "segredo", description: "informa uma senha/token num popup, sem passar pelo chat (ex.: /segredo DB_SENHA)" },
   { name: "esforco", description: "nível de raciocínio: low (econômico), medium, high" },
   { name: "detalhes", description: "mostra/recolhe as etapas de processamento" },
@@ -29,6 +31,7 @@ export const LOCAL_COMMANDS: Command[] = [
   { name: "aba", description: "abre uma aba em outro diretório" },
   { name: "fechar", description: "fecha a aba atual" },
   { name: "painel", description: "mostra/oculta o painel lateral" },
+  { name: "custo", description: "DeepSeek: saldo, custo da conversa e horário de pico" },
   { name: "ajuda", description: "atalhos de teclado" },
   { name: "sair", description: "fecha o Phoenix A" },
 ];

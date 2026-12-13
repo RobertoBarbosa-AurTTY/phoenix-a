@@ -14,6 +14,8 @@ import { humanBytes } from "../../lib/image.js";
 import { previewVersion } from "../../lib/imagePreview.js";
 import { acpProviderFor } from "../../providers/index.js";
 import { tabModel } from "../../state/reducer.js";
+import { deepseekPeak, isDeepseekModel } from "../../providers/deepseek.js";
+import { isFreeModel } from "../../providers/sandbase.js";
 import { type Row, type Seg, blankRow, fit, withBg } from "../../text/segments.js";
 import { buildChat } from "../../view/chatRows.js";
 import { logsRows } from "../../view/logsRows.js";
@@ -74,7 +76,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       focused: focus === "input" && !overlay && !tab.permission,
       placeholder: codeEdit
         ? "editando código no balão acima · ctrl+s salva · esc cancela"
-        : tab.permission ? "responda o pedido acima: s / S / n / e" : tab.busy ? "pode escrever: a mensagem entra na fila" : `pergunte algo ao ${acpActive?.label ?? "Claude"}…`,
+        : tab.permission ? "responda o pedido acima: s / S / n / e" : tab.busy ? "pode escrever: a mensagem entra na fila" : `pergunte algo ao ${acpActive?.label ?? (isDeepseekModel(model) ? "DeepSeek" : isFreeModel(model) ? "DeepSeek Free" : "Claude")}…`,
       hint: hint(t, [["@", "arquivo"], ["/", "comando"], ["!", "shell"], ["⇧⏎", "nova linha"], ["esc", "cancelar"]]),
       maxLines: 6,
     },
@@ -113,7 +115,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
         selected: focus === "chat" ? view.selectedTool : undefined,
         frame: spinner,
         tick: frame,
-        agent: acpActive?.agent,
+        agent: acpActive?.agent ?? (isDeepseekModel(model) || isFreeModel(model) ? "deepseek" : undefined),
         copied: view.copied,
         details: state.details,
         expanded: view.expandedGroups,
@@ -171,7 +173,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       ...overlayRows(overlay, {
         t, chatW, chatOuterW, chatH, cwd: tab.cwd,
         project: tickets.project, projectTickets: tickets.projectTickets, pendingTickets: tickets.pendingTickets,
-        agents: agents.agents, activeAgentId: state.agent, flows: flows.flows, paletteFiltered,
+        agents: agents.agents, activeAgentId: state.agent, flows: flows.flows, paletteFiltered, tabModel: model,
       }),
     ];
   } else {
@@ -211,7 +213,10 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       defaultModel: model,
       effort: activeAgent?.effort ?? state.effort,
       // The bar follows the model in use: Grok's weekly pool, Claude's plan, or none for Copilot.
-      limits: acpActive?.agent === "grok" ? state.grokLimits : acpActive ? undefined : state.limits,
+      // DeepSeek is paid per use: no plan limits to show.
+      limits: acpActive?.agent === "grok" ? state.grokLimits : acpActive || isDeepseekModel(model) || isFreeModel(model) ? undefined : state.limits,
+      free: isFreeModel(model),
+      deepseek: isDeepseekModel(model) ? { balance: state.deepseekBalance?.usd, ...deepseekPeak() } : undefined,
       saved: state.saved,
       agent: activeAgent?.name,
     }),

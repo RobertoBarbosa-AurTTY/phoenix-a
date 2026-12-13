@@ -14,7 +14,7 @@ import { addSecret } from "../../lib/redact.js";
 import { shortPath } from "../../lib/sourceRefs.js";
 import { expandHome, saveConfig, tildePath } from "../../lib/system.js";
 import { ticketsDir } from "../../lib/tickets.js";
-import { newTab, tabModel } from "../../state/reducer.js";
+import { newTab } from "../../state/reducer.js";
 import { acpProviderFor, sessionAgent } from "../../providers/index.js";
 import type { Tab } from "../../state/types.js";
 import { themes } from "../../theme.js";
@@ -167,8 +167,8 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
       return undefined;
     }
     view.drafts.current.set(tab.id, draft);
-    // A new tab starts on the model of the tab it was opened from.
-    const created = newTab(dir, tabModel(tab, state));
+    // A new tab always starts on the default model (config "model"), whatever the current tab uses.
+    const created = newTab(dir, state.defaultModel);
     dispatch({ type: "add-tab", tab: created });
     view.setEditor(ed.emptyEditor);
     view.setScroll(0);
@@ -206,8 +206,8 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     const next = model ?? state.defaultModel;
     const from = sessionAgent(tab.sessionId);
     const to = acpProviderFor(next)?.agent;
+    // Only this tab changes: the default (what new tabs open with) stays put.
     dispatch({ type: "set-model", tabId: tab.id, model: next });
-    if (model) dispatch({ type: "set-default-model", model });
     stopSession(tab.id);
     notice(`modelo desta aba: ${next ?? "padrão do Claude Code"} (vale a partir da próxima mensagem)`);
     // Claude, Grok and Copilot cannot resume each other's conversations.
