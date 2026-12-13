@@ -23,6 +23,7 @@ export const LOCAL_COMMANDS: Command[] = [
   { name: "agente", description: "modo AGENTE: lê, edita e roda comandos" },
   { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },
   { name: "tickets", description: "tickets de demanda no Obsidian: pendentes, finalizar, cancelar · /tickets on|off" },
+  { name: "economia", description: "poda saídas antigas de ferramentas no modelo free (sem cache): /economia on|off" },
   { name: "orquestracao", description: "regras e fluxos para todo agente (ex.: ao finalizar → testes → commit → push)" },
   { name: "modelo", description: "troca o modelo desta aba; cada aba tem o seu (ex.: /modelo sonnet, /modelo grok, /modelo copilot, /modelo deepseek, /modelo free)" },
   { name: "deepseek", description: "informa a chave de API do DeepSeek num popup (depois: /modelo deepseek ou deepseek-v4-pro)" },

@@ -32,7 +32,7 @@ import { listTickets, renumberTicket, ticketsDir } from "./tickets.js";
 import { readUsage, usageFile } from "./usage.js";
 
 /** Settings that follow the user to every machine (names as in AppState). */
-export const SYNCED_SETTINGS = ["theme", "defaultModel", "effort", "details", "agent", "redact", "tickets"] as const;
+export const SYNCED_SETTINGS = ["theme", "defaultModel", "effort", "details", "agent", "redact", "tickets", "prune"] as const;
 export type SyncedKey = (typeof SYNCED_SETTINGS)[number];
 export type SyncedSettings = Partial<Record<SyncedKey, unknown>>;
 

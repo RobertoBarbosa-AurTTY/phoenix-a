@@ -60,6 +60,7 @@ const initial: AppState = {
   limits: config.limits,
   agent: config.agent,
   tickets: config.tickets ?? true,
+  prune: config.prune ?? true,
 };
 
 const mouse = new EventEmitter();

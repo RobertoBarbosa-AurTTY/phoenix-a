@@ -160,4 +160,6 @@ export interface AppState {
   agent?: string;
   /** Claude records demands as tickets in the vault (default on). */
   tickets: boolean;
+  /** Prune old tool outputs on providers without a prompt cache (default on). */
+  prune: boolean;
 }

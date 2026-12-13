@@ -104,7 +104,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
             // A Grok or Copilot conversation id means nothing to Claude: it starts its own.
             resume: sessionAgent(target.sessionId) ? undefined : target.sessionId,
             model: isDeepseekModel(model) ? deepseekModel(model!) : isFreeModel(model) ? freeModel(model!) : model,
-            env: isDeepseekModel(model) && dsKey ? deepseekEnv(model!, dsKey) : isFreeModel(model) && sbKey ? sandbaseEnv(model!, sbKey) : undefined,
+            env: isDeepseekModel(model) && dsKey ? deepseekEnv(model!, dsKey) : isFreeModel(model) && sbKey ? sandbaseEnv(model!, sbKey, app.prune) : undefined,
             effort: agent?.effort ?? app.effort,
             chatMode: target.mode === "chat",
             appendSystemPrompt: [

@@ -99,6 +99,8 @@ export interface Config {
   agent?: string;
   /** Demand tickets in the Obsidian vault (default on). */
   tickets?: boolean;
+  /** Prune old tool outputs from the request on providers without a prompt cache (default on). */
+  prune?: boolean;
 }
 
 /** What the UI can render; appended for every agent. */

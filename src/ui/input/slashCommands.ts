@@ -65,6 +65,10 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
       if (arg === "on" || arg === "off") ws.setTickets(arg === "on");
       else tickets.openTickets(arg === "todos" || arg === "all");
       return true;
+    case "economia":
+    case "economy":
+      ws.setPrune(arg === "off" || arg === "desligar" ? false : arg === "on" || arg === "ligar" ? true : !state.prune);
+      return true;
     case "modelo":
     case "model":
       if (arg) ws.setModel(arg);

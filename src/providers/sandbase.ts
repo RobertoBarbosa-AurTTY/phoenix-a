@@ -9,6 +9,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configDir } from "../lib/system.js";
+import { startProxy } from "../proxy/server.js";
 
 const BASE_URL = "https://api.sandbase.ai";
 export const FREE_DEFAULT = "deepseek/deepseek-v4.1-flash:free";
@@ -56,12 +57,16 @@ export async function checkSandbaseKey(key: string): Promise<string | undefined>
   return undefined;
 }
 
-/** Environment for `claude` so every request (subagents and small background calls too) goes to SandBase. */
-export function sandbaseEnv(model: string, key: string): NodeJS.ProcessEnv {
+/**
+ * Environment for `claude` so the session goes to SandBase. With pruning on, the
+ * request passes through the local proxy, which shortens old tool outputs.
+ * Claude and paid DeepSeek never call this: editing their history would drop the cache hit.
+ */
+export function sandbaseEnv(model: string, key: string, prune = false): NodeJS.ProcessEnv {
   const name = freeModel(model);
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ANTHROPIC_BASE_URL: BASE_URL,
+    ANTHROPIC_BASE_URL: prune ? startProxy({ target: BASE_URL, prune: true }).url : BASE_URL,
     ANTHROPIC_AUTH_TOKEN: key,
     ANTHROPIC_MODEL: name,
     ANTHROPIC_DEFAULT_OPUS_MODEL: name,

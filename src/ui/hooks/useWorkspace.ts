@@ -46,8 +46,9 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
       limits: state.limits,
       agent: state.agent,
       tickets: state.tickets,
+      prune: state.prune,
     });
-  }, [state.tickets, state.theme, state.sidebar, state.sidebarMini, state.redact, state.tabs.map((x) => `${x.cwd}=${x.modelOverride}`).join(), state.defaultModel, state.effort, state.details, state.commands, state.limits, state.agent]);
+  }, [state.tickets, state.theme, state.sidebar, state.sidebarMini, state.redact, state.tabs.map((x) => `${x.cwd}=${x.modelOverride}`).join(), state.defaultModel, state.effort, state.details, state.commands, state.limits, state.agent, state.prune]);
 
   // ---- conversations
 
@@ -256,6 +257,16 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     notice(on ? `${I.ticket} tickets ligados: o Claude registra as demandas em ${tildePath(ticketsDir())}` : "tickets desligados: o Claude não registra demandas");
   };
 
+  const setPrune = (on: boolean) => {
+    dispatch({ type: "set-prune", on });
+    restartIdleSessions();
+    notice(
+      on
+        ? `${I.gauge} economia ligada: no modelo free, saídas de ferramentas antigas viram uma linha antes de cada pedido`
+        : "economia desligada: o modelo free volta a receber o histórico inteiro",
+    );
+  };
+
   const cycleTheme = () => {
     const i = themes.findIndex((x) => x.name === state.theme);
     dispatch({ type: "set-theme", name: themes[(i + 1) % themes.length]!.name });
@@ -264,7 +275,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
   return {
     newConversation, openConversation, deleteConversation, clearConversations, undoTurn, mentionSource,
     switchTab, addTab, closeTab, openNewTabPrompt,
-    setMode, toggleMode, setModel, setSecret, setEffort, setRedact, setTickets, cycleTheme,
+    setMode, toggleMode, setModel, setSecret, setEffort, setRedact, setTickets, setPrune, cycleTheme,
   };
 }
 

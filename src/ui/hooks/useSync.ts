@@ -26,9 +26,9 @@ const LOCAL_CHECK = 20_000;
 const pick = (s: AppState): SyncedSettings => Object.fromEntries(SYNCED_SETTINGS.map((k) => [k, s[k]]));
 
 /** Settings that restart idle sessions when they change (they go into the backend's arguments). */
-const LABEL: Record<string, string> = { theme: "tema", defaultModel: "modelo padrão", effort: "esforço", details: "detalhes", agent: "agente", redact: "filtro", tickets: "tickets" };
+const LABEL: Record<string, string> = { theme: "tema", defaultModel: "modelo padrão", effort: "esforço", details: "detalhes", agent: "agente", redact: "filtro", tickets: "tickets", prune: "economia" };
 
-const SESSION_KEYS = new Set(["effort", "agent", "redact", "tickets"]);
+const SESSION_KEYS = new Set(["effort", "agent", "redact", "tickets", "prune"]);
 
 export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessions; agents: Agents; flows: Flows; tickets: Tickets }) {
   const { state, stateRef, dispatch, notice } = core;

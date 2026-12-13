@@ -288,7 +288,12 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   It works while Claude is answering, and bubble borders are left out.
 - **Usage in the status bar:** context and token counters update on every API call, so they move
   during long agent turns. Plan usage (session and week) comes from Claude Code's rate-limit events
-  at no extra cost, which arrive once per answer; click it for the full `/usage`.
+  at no extra cost, which arrive once per answer; click it for the full `/usage`. The cache-hit
+  percentage is the share of prompt tokens the provider served from its cache.
+- **History pruning (`/economia`, on by default):** SandBase free has no prompt cache, so each turn
+  resends the conversation. Tool outputs older than the last two turns become a one-line note when
+  they are longer than 2000 characters. Claude and paid DeepSeek skip that proxy, so their cache hit
+  stays intact.
 - **Notifications** when Claude finishes or asks for permission while the window is unfocused or
   the tab is in the background: `notify-send`, the X urgency hint (shown by tiling WMs such as
   bspwm) and a `●` on the tab.
@@ -386,6 +391,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
 | `/orquestracao [name]` | rules and flows for every agent; with a name, runs that flow |
 | `/tickets [todos\|on\|off]` | demand tickets panel, or turn tickets on or off |
+| `/economia [on\|off]` | prune old tool outputs on the free model; Claude and paid DeepSeek stay intact |
 | `/agentes [name]` | choose an agent, or open the list to edit their `.md` |
 | `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |
 | `/esforco low\|medium\|high` | reasoning effort |
@@ -401,7 +407,7 @@ Claude Code's own commands (`/usage`, `/context`, `/compact`, `/review`, …) pa
 ## Configuration
 
 Settings persist in `~/.config/phoenix-a/config.json` (`$XDG_CONFIG_HOME` is respected): theme,
-sidebar, open tabs, model, effort, filter, last plan usage and the known slash commands.
+sidebar, open tabs, model, effort, filter, history pruning, last plan usage and the known slash commands.
 
 | Variable | Effect |
 |----------|--------|
@@ -466,11 +472,12 @@ src/
 │   ├── diff.ts           builds the diff shown for Edit/Write before they run
 │   └── edits.ts          edit-tool helpers: snapshots, undo, the editable field of a tool call
 ├── providers/            ACP backends: generic acp.ts, grok.ts, copilot.ts, registry index.ts
+├── proxy/                local proxy in front of SandBase; prunes old tool outputs
 ├── state/                app state and reducer
 ├── text/                 styled segments, wrapping, Markdown, highlighting, charts, tables
 ├── view/                 chat bubbles, inline code editor, logs panel, mascot, selection → rows
 ├── lib/                  terminal and mouse, clipboard, images, notifications, logs, masking,
-│                         agents, flows, tickets, config
+│                         agents, flows, tickets, config, history pruning
 └── ui/
     ├── App.tsx           composition root: controller + screen + keyboard + mouse
     ├── app/              controller (wires the hooks), screen layout, hit map, keys, types
