@@ -78,6 +78,7 @@ export function newTab(cwd: string, model?: string): Tab {
     tasks: [],
     tokensIn: 0,
     tokensOut: 0,
+    cacheRead: 0,
     contextUsed: 0,
     contextWindow: 200_000,
     mode: "agent",
@@ -187,6 +188,7 @@ function tabReducer(tab: Tab, action: Action): Tab {
         tasks: [],
         tokensIn: 0,
         tokensOut: 0,
+        cacheRead: 0,
         contextUsed: 0,
         contextFiles: collectFiles(tab, action.blocks),
       };
@@ -203,6 +205,7 @@ function tabReducer(tab: Tab, action: Action): Tab {
         tasks: [],
         tokensIn: 0,
         tokensOut: 0,
+        cacheRead: 0,
         contextUsed: 0,
         contextFiles: tab.contextFiles.filter((f) => f === "CLAUDE.md"),
       };
@@ -369,6 +372,7 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
           (u.cache_read_input_tokens ?? 0) +
           (u.cache_creation_input_tokens ?? 0),
         tokensOut: tab.tokensOut + (u.output_tokens ?? 0),
+        cacheRead: (tab.cacheRead ?? 0) + (u.cache_read_input_tokens ?? 0),
       };
     }
     case "result": {

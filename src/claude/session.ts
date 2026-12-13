@@ -164,6 +164,10 @@ export class ClaudeSession {
     if (effort) args.push("--effort", effort);
     if (appendSystemPrompt) args.push("--append-system-prompt", appendSystemPrompt);
     if (chatMode) args.push("--tools", "");
+    // Keep the request prefix stable so provider-side caching can hit:
+    // the per-machine sections (cwd, env, git status) move to the first user message,
+    // and the system prompt is recorded once and resent verbatim on every turn and resume.
+    args.push("--exclude-dynamic-system-prompt-sections", "--system-prompt-snapshot", "on");
     if (this.options.tickets) {
       const server = { command: process.execPath, args: ["run", TICKETS_SERVER], env: { CTUI_PROJECT: basename(cwd), CTUI_TICKETS: ticketsDir() } };
       args.push("--mcp-config", JSON.stringify({ mcpServers: { tickets: server } }), "--allowedTools", ...TICKET_TOOLS);

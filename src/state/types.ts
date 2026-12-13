@@ -120,6 +120,8 @@ export interface Tab {
   tasks: Task[];
   tokensIn: number;
   tokensOut: number;
+  /** Prompt tokens served from the provider's cache (a hit); 0 where the provider has none. */
+  cacheRead: number;
   /** Estimated USD this conversation spent on DeepSeek (Claude, Grok and Copilot are plans, not counted). */
   costUsd?: number;
   contextUsed: number;

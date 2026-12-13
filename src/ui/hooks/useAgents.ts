@@ -27,8 +27,13 @@ export function useAgents(core: AppCore, view: ViewState, sessions: Sessions) {
     dispatch({ type: "set-agent", agent: agent?.id });
     // An agent that names a model brings it to this tab (other tabs keep theirs).
     if (agent?.model) dispatch({ type: "set-model", tabId: tab.id, model: agent.model });
-    sessions.restartIdleSessions();
-    notice(agent ? `${I.agent} agente: ${agent.name} (vale a partir da próxima mensagem)` : `${I.agent} agente padrão (conciso) restaurado`);
+    // The system prompt (agent included) is recorded once per conversation, so a different
+    // agent only applies to a new one. Restarting mid-conversation would send a different
+    // prefix and lose whatever the provider had cached; keeping this session is the cheap path.
+    const current = tab.blocks.length > 0;
+    if (!current) sessions.restartIdleSessions();
+    const name = agent ? agent.name : "padrão (conciso)";
+    notice(`${I.agent} agente: ${name} · ${current ? "vale a partir de uma nova conversa (/nova)" : "vale a partir da próxima mensagem"}`);
   };
 
   /** Opens the picker on the agent in use. */

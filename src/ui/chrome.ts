@@ -58,6 +58,14 @@ export function statusRow(
     sep,
     { text: `↑ ${compactNumber(tab.tokensIn)}  ↓ ${compactNumber(tab.tokensOut)}`, fg: t.text },
   ];
+  // Cache hit: prompt tokens the provider served from its cache. 0 on providers without one.
+  if (tab.tokensIn > 0) {
+    const hit = tab.cacheRead / tab.tokensIn;
+    left.push(sep, {
+      text: `${I.gauge} cache ${Math.round(hit * 100)}%`,
+      fg: hit >= 0.5 ? t.green : hit > 0 ? t.yellow : t.dim,
+    });
+  }
   const saved: Seg = { text: `⇄ ≈${compactNumber(app.saved ?? 0)} poupados hoje`, fg: t.green };
   if (app.saved) left.push(sep, saved);
   if (tab.branch) left.push(sep, { text: `${I.branch} ${tab.branch}`, fg: t.purple });
