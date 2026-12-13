@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "claude-tui",
+      "name": "phoenix-a",
       "dependencies": {
         "ink": "^8.0.0",
         "ink-spinner": "^5.0.0",
