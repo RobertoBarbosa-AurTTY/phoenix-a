@@ -234,6 +234,14 @@ lines to the `usage` table (ids make re-uploads harmless). `/gastos [dias]` (`ui
 reads every machine's rows from the database, or only the local file without one, and shows
 `reportMarkdown(summarize(...))` as a Markdown message (`add-report`).
 
+## HTTP requests (/req)
+
+`lib/req.ts` parses `/req [MÉTODO] <url> [-H "K: V"]… [corpo]`, expands `$VAR` from the environment
+(secrets set through the secrets popup), remembers the last base URL and request per project in
+`~/.local/state/phoenix-a/req.json`, and formats the answer. `ui/input/req.ts` shows it with
+`add-report`; the answer also goes to the model with the next message (`context`).
+
 ## Tests
 
-`bun test`: `lib/sync.test.ts`, `lib/usage.test.ts`.
+`bun test`: `lib/sync.test.ts`, `lib/usage.test.ts`, `lib/req.test.ts` (the last one starts a local
+`Bun.serve`).
