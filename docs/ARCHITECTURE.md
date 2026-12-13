@@ -226,6 +226,14 @@ tombstone) and `machines`, created on first use.
   Postgres store and an in-memory one. `lib/sync.test.ts` runs two machines against one memory
   store (no network, no real config, no desktop trash).
 
+## Usage history (/gastos)
+
+`lib/usage.ts`: `useSessions` appends one line per answer to `~/.local/state/phoenix-a/usage.jsonl`
+(model, provider, tokens, price when there is one, duration, machine, project). Sync uploads new
+lines to the `usage` table (ids make re-uploads harmless). `/gastos [dias]` (`ui/input/gastos.ts`)
+reads every machine's rows from the database, or only the local file without one, and shows
+`reportMarkdown(summarize(...))` as a Markdown message (`add-report`).
+
 ## Tests
 
 `bun test`: `lib/sync.test.ts`, `lib/usage.test.ts`.

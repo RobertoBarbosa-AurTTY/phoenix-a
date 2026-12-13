@@ -16,6 +16,8 @@ export type Action =
   | { type: "dequeue"; tabId: string }
   | { type: "shell"; tabId: string; command: string; output: string; exitCode: number }
   | { type: "notice"; tabId: string; text: string; tone: "info" | "error" }
+  /** A Markdown message made by Phoenix itself (/gastos, /req); `context` also goes to the model with the next message. */
+  | { type: "add-report"; tabId: string; text: string; context?: string }
   | { type: "load-conversation"; tabId: string; sessionId: string; blocks: Block[] }
   | { type: "new-conversation"; tabId: string }
   | { type: "toggle-tool"; tabId: string; toolId: string }
@@ -168,6 +170,12 @@ function tabReducer(tab: Tab, action: Action): Tab {
       return { ...tab, blocks: tab.blocks.map((b) => (b.kind === "flow" && b.id === action.id ? { ...b, ...action.patch } : b)) };
     case "notice":
       return { ...tab, blocks: [...tab.blocks, { kind: "notice", id: nextId(), text: action.text, tone: action.tone }] };
+    case "add-report":
+      return {
+        ...tab,
+        blocks: [...tab.blocks, { kind: "text", id: nextId(), text: action.text, at: Date.now() }],
+        pendingContext: action.context ? [...tab.pendingContext, action.context] : tab.pendingContext,
+      };
     case "load-conversation":
       return {
         ...tab,

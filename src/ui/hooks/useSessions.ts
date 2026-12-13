@@ -20,6 +20,7 @@ import { ClaudeSession, type SessionEvent, type UserContent } from "../../claude
 import { loadAgents } from "../../lib/agents.js";
 import { flowsPrompt, loadFlows } from "../../lib/flows.js";
 import { machineName } from "../../lib/sync.js";
+import { recordUsage } from "../../lib/usage.js";
 import type { ImageAttachment } from "../../lib/image.js";
 import { notify } from "../../lib/notify.js";
 import { redact } from "../../lib/redact.js";
@@ -140,6 +141,9 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   };
 
   /** Sends a message: queued context first, secrets masked, images as content blocks. */
+  /** When each tab's current turn started, for the usage history (/gastos). */
+  const turnStart = useRef(new Map<string, number>());
+
   const send = (target: Tab, text: string, images: ImageAttachment[] = []) => {
     if (isDeepseekModel(tabModel(target, stateRef.current)) && !deepseekKey()) {
       core.notice("o DeepSeek precisa da sua chave de API: /deepseek abre um popup para informá-la (não passa pelo chat)", "error", target.id);
@@ -164,6 +168,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
           ...(full.trim() ? [{ type: "text" as const, text: full }] : []),
         ]
       : full;
+    turnStart.current.set(target.id, Date.now());
     getSession(target).send(content);
   };
 
@@ -266,6 +271,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       latest.current.refreshBalance();
     }
     if (event.type === "result") {
+      logUsage(current, event);
       refreshTab(current);
       // Claude Code does not name `claude -p` sessions: ask Haiku for a title from the conversation.
       if (!event.isError && event.sessionId && !sessionAgent(event.sessionId)) {
@@ -280,6 +286,31 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       setTimeout(() => latest.current.flushQueue(tabId), 0);
     }
   }, []);
+
+  /** One line in the usage history per answer: model, tokens, price when there is one, time. */
+  function logUsage(target: Tab, event: Extract<SessionEvent, { type: "result" }>) {
+    const started = turnStart.current.get(target.id);
+    turnStart.current.delete(target.id);
+    const model = tabModel(target, stateRef.current);
+    const provider = isDeepseekModel(model) ? "deepseek" : isFreeModel(model) ? "free" : (acpProviderFor(model)?.agent ?? "claude");
+    const per = Object.values(event.turnTokens ?? {});
+    const sum = (k: "inputTokens" | "outputTokens" | "cacheReadInputTokens") => per.reduce((n, t) => n + (t[k] ?? 0), 0);
+    const tokensIn = per.length ? sum("inputTokens") : (event.usage.input_tokens ?? 0);
+    const tokensOut = per.length ? sum("outputTokens") : (event.usage.output_tokens ?? 0);
+    const cacheRead = per.length ? sum("cacheReadInputTokens") : (event.usage.cache_read_input_tokens ?? 0);
+    recordUsage({
+      machine: machineName(),
+      project: target.name,
+      model: model ?? "claude",
+      provider,
+      tokens_in: tokensIn,
+      tokens_out: tokensOut,
+      cache_read: cacheRead,
+      cost_usd: provider === "deepseek" && event.turnTokens ? deepseekCost(event.turnTokens) : provider === "free" ? 0 : null,
+      duration_ms: started ? Date.now() - started : 0,
+      ok: !event.isError,
+    });
+  }
 
   // ---- effects
 
