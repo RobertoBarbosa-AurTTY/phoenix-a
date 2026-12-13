@@ -3,7 +3,7 @@
  * the input routers (keyboard, mouse, slash commands, palette) receive.
  *
  * Dependency order: core → view → sessions → flows → tickets → agents →
- * file editor / logs / code editor / workspace. A hook only reaches hooks
+ * file editor / logs / code editor / workspace / sync. A hook only reaches hooks
  * created before it; session events reach later ones through `listeners`.
  */
 import { useApp } from "ink";
@@ -16,6 +16,7 @@ import { useFileEditor } from "../hooks/useFileEditor.js";
 import { useFlows } from "../hooks/useFlows.js";
 import { useLogsPanel } from "../hooks/useLogsPanel.js";
 import { type SessionListeners, useSessions } from "../hooks/useSessions.js";
+import { useSync } from "../hooks/useSync.js";
 import { useTickets } from "../hooks/useTickets.js";
 import { useViewState } from "../hooks/useViewState.js";
 import { useWorkspace } from "../hooks/useWorkspace.js";
@@ -33,6 +34,7 @@ export function useController(initial: AppState) {
   const logs = useLogsPanel(core, view, sessions);
   const code = useCodeEdit(core, view, sessions);
   const workspace = useWorkspace(core, view, sessions);
+  const sync = useSync(core, view, { sessions, agents, flows, tickets });
 
   const quit = () => {
     logs.stopLogs();
@@ -40,7 +42,7 @@ export function useController(initial: AppState) {
     exit();
   };
 
-  return { core, view, sessions, flows, tickets, agents, files, logs, code, workspace, quit };
+  return { core, view, sessions, flows, tickets, agents, files, logs, code, workspace, sync, quit };
 }
 
 export type Ctl = ReturnType<typeof useController>;

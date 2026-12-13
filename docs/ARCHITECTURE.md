@@ -204,3 +204,21 @@ Write a provider next to `providers/grok.ts`, register it in `ACP_PROVIDERS` in
   incremental rendering (off by default because it garbles row 1 with kitty).
 - `XDG_CONFIG_HOME=<dir>` (and `CTUI_TICKETS=<dir>`) run with a throwaway config, agents, flows
   and tickets. Use them for UI tests that must not touch your real setup.
+
+## Sync between computers
+
+`lib/sync.ts` + `ui/hooks/useSync.ts`. Optional: on only when `~/.config/phoenix-a/neon.url` holds a
+Neon Postgres connection string. Tables `settings` (key → JSON text), `files` (path, content, hash,
+tombstone) and `machines`, created on first use.
+
+- Synced: `SYNCED_SETTINGS` (theme, default model, effort, details, agent, filter, tickets) and the
+  `.md` files of the global `agentes/`, `orquestracao/` and the tickets folder. Tabs, sidebar,
+  caches, API keys and conversations stay local.
+- Merge is three-way against the last sync's state (`~/.local/state/phoenix-a/sync.json`): one side
+  changed → it wins; both → newer wins, and for agents/flows the loser is kept as
+  `<name> (conflito <machine>).md`. Tickets renumbered when two machines took the same id.
+- When: on open, 3 s after a synced setting changes, when a local file changed (20 s local check),
+  and every 10 min while the window has focus. Neon suspends when idle, so no constant polling.
+- `maquinas:` in a flow's frontmatter limits where it runs (`flowRunsOn`). `/sync`, `/sync nome <x>`;
+  `⟳` in the status bar (red "offline" on failure).
+- The `-pooler` endpoint is PgBouncer: queries run with `prepare: false`.

@@ -36,7 +36,12 @@ export interface Flow {
   body: string;
   path: string;
   project: boolean;
+  /** `maquinas:` in the frontmatter: computers (sync names) where it may run; empty = all. */
+  machines: string[];
 }
+
+/** Whether the flow may run on the computer named `machine` (see lib/sync.ts machineName). */
+export const flowRunsOn = (f: Flow, machine: string) => !f.machines.length || f.machines.includes(machine);
 
 export const globalFlowsDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "phoenix-a", "orquestracao");
 export const projectFlowsDir = (cwd: string) => join(cwd, ".phoenix-a", "orquestracao");
@@ -47,6 +52,8 @@ description: testes, commit e push ao finalizar uma demanda
 # Troque para ticket-finalizado para rodar sempre que um ticket for finalizado
 # (o Phoenix A pergunta antes). Outros: sempre, ticket-aberto, ticket-cancelado, manual.
 quando: manual
+# Computadores onde pode rodar (nomes do /sync), separados por vírgula; vazio = todos.
+maquinas:
 ---
 - $ git status --short
 - Rode os testes do projeto (descubra o comando no package.json, Makefile etc.). Se algum falhar, pare e mostre o erro.
@@ -107,6 +114,7 @@ export function parseFlow(text: string, path: string, project: boolean): Flow {
     body: body.trim(),
     path,
     project,
+    machines: (meta.maquinas ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean),
   };
 }
 
@@ -136,14 +144,15 @@ export function createFlow(id: string, name: string): string {
     mkdirSync(globalFlowsDir, { recursive: true });
     writeFileSync(
       path,
-      `---\nname: ${name}\ndescription: o que esta orquestração faz, em uma linha\n# sempre | ticket-aberto | ticket-finalizado | ticket-cancelado | manual\nquando: manual\n---\n- $ comando que o Phoenix A roda (para no primeiro erro)\n- Instrução em texto que o Claude executa\n`,
+      `---\nname: ${name}\ndescription: o que esta orquestração faz, em uma linha\n# sempre | ticket-aberto | ticket-finalizado | ticket-cancelado | manual\nquando: manual\n# computadores onde pode rodar (nomes do /sync), separados por vírgula; vazio = todos\nmaquinas:\n---\n- $ comando que o Phoenix A roda (para no primeiro erro)\n- Instrução em texto que o Claude executa\n`,
     );
   }
   return path;
 }
 
 /** The part of the system prompt orchestration adds: always-rules, and what runs on its own. */
-export function flowsPrompt(flows: Flow[]): string {
+export function flowsPrompt(all: Flow[], machine: string): string {
+  const flows = all.filter((f) => flowRunsOn(f, machine));
   const parts: string[] = [];
   const rules = flows.filter((f) => f.trigger === "sempre" && f.body);
   if (rules.length) {

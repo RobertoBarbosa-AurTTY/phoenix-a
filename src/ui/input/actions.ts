@@ -58,6 +58,8 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return setOverlay({ kind: "palette", query: "", index: 0 });
     case "sidebar":
       return dispatch({ type: "toggle-sidebar" });
+    case "sync":
+      return ctl.sync.syncNow();
     case "theme":
       return ws.cycleTheme();
     case "quit":

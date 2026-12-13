@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -165,6 +165,16 @@ export function listTickets(project?: string, dir = ticketsDir()): Ticket[] {
     }
   }
   return out.sort((a, b) => b.id - a.id);
+}
+
+/** Gives the note at `path` the next free number (used by sync when two machines picked the same one). */
+export function renumberTicket(path: string, dir = ticketsDir()): void {
+  const t = parseTicket(readFileSync(path, "utf8"), path);
+  if (!t) return;
+  const id = Math.max(0, ...listTickets(undefined, dir).map((x) => x.id)) + 1;
+  const { path: _old, ...rest } = t;
+  writeFileSync(join(dir, fileName(id, t.title)), render({ ...rest, id }));
+  unlinkSync(path);
 }
 
 export function openTicket(title: string, scope: string, project: string, dir = ticketsDir()): Ticket {

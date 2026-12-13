@@ -33,7 +33,7 @@ export function statusRow(
   tab: Tab,
   cols: number,
   t: Theme,
-  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number; agent?: string; deepseek?: DeepseekView; free?: boolean },
+  app: { defaultModel?: string; effort: string; limits?: PlanLimits; saved?: number; agent?: string; deepseek?: DeepseekView; free?: boolean; sync?: "off" | "idle" | "running" | "error" },
 ): Row {
   const bg = t.statusBg;
   const pct = tab.contextWindow ? Math.min(1, tab.contextUsed / tab.contextWindow) : 0;
@@ -68,7 +68,12 @@ export function statusRow(
       : limitSegs(app.limits, t);
   left.push(sep, ...usage, { text: " " });
   if (segsWidth(left) > cols) saved.text = `⇄ ≈${compactNumber(app.saved ?? 0)}`; // narrow terminal: short form
+  const sync: Seg[] =
+    app.sync && app.sync !== "off"
+      ? [{ text: app.sync === "error" ? "⟳ offline" : "⟳", fg: app.sync === "error" ? t.red : app.sync === "running" ? t.accent : t.dim, action: "sync" }, { text: "  " }]
+      : [];
   const right: Seg[] = [
+    ...sync,
     { text: "^k comandos", fg: t.dim, action: "palette" },
     { text: "  " },
     { text: "^b painel", fg: t.dim, action: "sidebar" },

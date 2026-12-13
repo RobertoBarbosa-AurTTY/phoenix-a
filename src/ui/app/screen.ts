@@ -219,6 +219,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       deepseek: isDeepseekModel(model) ? { balance: state.deepseekBalance?.usd, ...deepseekPeak() } : undefined,
       saved: state.saved,
       agent: activeAgent?.name,
+      sync: ctl.sync.syncStatus,
     }),
   ];
 

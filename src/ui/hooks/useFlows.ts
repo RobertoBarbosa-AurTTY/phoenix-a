@@ -7,7 +7,8 @@
  * Claude), text steps go to Claude as one turn and wait for it to end.
  */
 import { type MutableRefObject, useMemo, useRef, useState } from "react";
-import { type Flow, type FlowTrigger, TRIGGER_LABEL, loadFlows } from "../../lib/flows.js";
+import { type Flow, type FlowTrigger, TRIGGER_LABEL, flowRunsOn, loadFlows } from "../../lib/flows.js";
+import { machineName } from "../../lib/sync.js";
 import { notify } from "../../lib/notify.js";
 import { runShell } from "../../lib/system.js";
 import { listTickets } from "../../lib/tickets.js";
@@ -53,7 +54,7 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
     if (flowRunning.current.has(tabId)) return;
     const target = findTab(tabId);
     if (!target) return;
-    const matching = loadFlows(target.cwd).filter((f) => f.trigger === trigger && f.steps.length);
+    const matching = loadFlows(target.cwd).filter((f) => f.trigger === trigger && f.steps.length && flowRunsOn(f, machineName()));
     if (!matching.length) return;
     const list = pendingTriggers.current.get(tabId) ?? [];
     for (const f of matching) list.push(flowCard(f, ticket ? `ticket #${ticket.id} ${trigger.slice(7)}` : TRIGGER_LABEL[trigger], ticket));
@@ -170,6 +171,7 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
   /** /orquestracao <id>, or ⏎ in the list: a manual run starts right away. */
   const runFlowNow = (f: Flow) => {
     if (tab.busy) return notice("espere a resposta terminar para rodar a orquestração");
+    if (!flowRunsOn(f, machineName())) return notice(`"${f.name}" só roda em: ${f.machines.join(", ")} (este computador é "${machineName()}" · /sync nome muda)`, "error");
     if (!f.steps.length) return notice(`"${f.name}" não tem passos${f.trigger === "sempre" ? ": é uma regra que vale sempre, vai no prompt de todo agente" : ""}`);
     dispatch({ type: "add-flow", tabId: tab.id, block: { ...flowCard(f, "manual"), state: "running" } });
     // The block id is assigned by the reducer; run it once it is in the state.

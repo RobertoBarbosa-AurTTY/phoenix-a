@@ -18,6 +18,10 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
   const { core, view, workspace: ws, agents, flows, tickets, logs } = ctl;
   const { tab, state, dispatch, notice } = core;
   switch (name) {
+    case "sync":
+    case "sincronizar":
+      ctl.sync.syncCommand(arg);
+      return true;
     case "nova":
     case "new":
     case "clear":

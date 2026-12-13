@@ -19,6 +19,7 @@ import { titleSession } from "../../claude/titles.js";
 import { ClaudeSession, type SessionEvent, type UserContent } from "../../claude/session.js";
 import { loadAgents } from "../../lib/agents.js";
 import { flowsPrompt, loadFlows } from "../../lib/flows.js";
+import { machineName } from "../../lib/sync.js";
 import type { ImageAttachment } from "../../lib/image.js";
 import { notify } from "../../lib/notify.js";
 import { redact } from "../../lib/redact.js";
@@ -112,7 +113,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
               isDeepseekModel(model) || isFreeModel(model)
                 ? `The model answering here is ${isFreeModel(model) ? `${freeModel(model!)} (through SandBase)` : `DeepSeek ${deepseekModel(model!)}`}, not Claude. If asked who or what you are, say so.`
                 : "",
-              flowsPrompt(loadFlows(target.cwd)),
+              flowsPrompt(loadFlows(target.cwd), machineName()),
             ].filter(Boolean).join("\n\n"),
             tickets: app.tickets,
             protectSecrets: app.redact,

@@ -20,6 +20,7 @@ export function flowsRows(index: number, ctx: OverlayContext): Row[] {
   body.push(blankRow());
   if (sel) {
     body.push({ segs: [{ text: `quando: ${TRIGGER_LABEL[sel.trigger]}`, fg: sel.trigger === "manual" ? t.dim : t.yellow }] });
+    if (sel.machines.length) body.push({ segs: [{ text: `só em: ${sel.machines.join(", ")}`, fg: t.purple }] });
     if (sel.trigger === "sempre") body.push(...paragraph(sel.body.split("\n").slice(0, 6).join(" · "), inner, t.text));
     for (const st of sel.steps.slice(0, 8)) {
       body.push({ segs: [{ text: "  " }, ...(st.shell ? [{ text: "$ ", fg: t.yellow }, { text: st.text, fg: t.text }] : [{ text: `› ${st.text}`, fg: t.text, italic: true }])] });
