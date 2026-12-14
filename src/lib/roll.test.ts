@@ -24,7 +24,6 @@ function tab(over: Partial<Tab> = {}): Tab {
     contextWindow: 200_000,
     mode: "agent",
     alwaysAllow: [],
-    conversations: [],
     ...over,
   };
 }

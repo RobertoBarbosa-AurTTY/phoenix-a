@@ -113,6 +113,8 @@ export class ClaudeSession {
   private stderr = "";
   /** Processes we ended ourselves: their exit is not an error. */
   private stopped = new WeakSet<ChildProcessWithoutNullStreams>();
+  /** Resolves when the process we stopped has actually exited. */
+  private stoppedWait: Promise<void> = Promise.resolve();
 
   constructor(readonly options: SessionOptions) {}
 
@@ -144,11 +146,31 @@ export class ClaudeSession {
   stop(): void {
     const proc = this.proc;
     this.proc = undefined;
-    if (proc) {
-      this.stopped.add(proc);
-      proc.stdin.end();
-      proc.kill("SIGTERM");
+    if (!proc) {
+      this.stoppedWait = Promise.resolve();
+      return;
     }
+    this.stopped.add(proc);
+    const alreadyGone = proc.exitCode !== null || proc.signalCode !== null;
+    this.stoppedWait = alreadyGone
+      ? Promise.resolve()
+      : new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            proc.kill("SIGKILL");
+            resolve();
+          }, 1500);
+          proc.once("exit", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+    proc.stdin.end();
+    proc.kill("SIGTERM");
+  }
+
+  /** Resolves once `stop()` has ended the process, so the session file can be put back safely. */
+  whenStopped(): Promise<void> {
+    return this.stoppedWait;
   }
 
   private start(): void {

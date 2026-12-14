@@ -20,7 +20,7 @@ import { type Row, type Seg, blankRow, fit, withBg } from "../../text/segments.j
 import { buildChat } from "../../view/chatRows.js";
 import { logsRows } from "../../view/logsRows.js";
 import { highlightSegs, selectedCols } from "../../view/selection.js";
-import { headerRows, hint, inputRows, listRows, replyBar, statusRow } from "../chrome.js";
+import { contextCorner, headerRows, hint, inputRows, listRows, replyBar, statusRow } from "../chrome.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
 import { filterPalette, paletteActions } from "../input/palette.js";
@@ -71,6 +71,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   const chatX = sidebarW ? sidebarW + 1 : 0;
 
   const quoted = view.replyTo[tab.id];
+  const aside = !!view.asideOn[tab.id];
   const marking = focus === "chat" && view.selectedTool?.startsWith("msg:");
   const who = acpActive?.label ?? (model === "deepclaude-pro" ? "DeepClaude Pro" : model === "deepclaude-flash" ? "DeepClaude Flash" : isDeepseekModel(model) ? "DeepSeek" : isFreeModel(model) ? "DeepSeek Free" : "Claude");
   const placeholder = codeEdit
@@ -83,7 +84,9 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
           ? "r responde a mensagem marcada · ⏎ também · esc volta"
           : tab.busy
             ? "pode escrever: a mensagem entra na fila"
-            : `pergunte algo ao ${who}…`;
+            : aside
+              ? "dúvida à parte · sai ao voltar para contexto"
+              : `pergunte algo ao ${who}…`;
   const inputBox = inputRows(
     {
       editor,
@@ -91,6 +94,8 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       placeholder,
       hint: hint(t, [["@", "arquivo"], ["/", "comando"], ["!", "shell"], ["⇧⏎", "nova linha"], ["esc", quoted ? "tira a resposta" : "cancelar"]]),
       maxLines: 6,
+      corner: contextCorner(aside, t),
+      border: aside ? t.yellow : undefined,
     },
     chatOuterW - 2,
     t,
@@ -172,7 +177,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       ? buildMiniSidebar(tab, middleH, t)
       : buildSidebar(
           tab,
-          { focused: focus === "sidebar", cursor: view.sidebarCursor, search: view.search, confirmDelete: view.confirmDelete, confirmClear: view.confirmClear, tickets: state.tickets ? tickets.pendingTickets : undefined },
+          { focused: focus === "sidebar", cursor: view.sidebarCursor, tickets: state.tickets ? tickets.pendingTickets : undefined },
           sidebarW,
           middleH,
           t,

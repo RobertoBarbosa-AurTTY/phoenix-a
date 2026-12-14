@@ -11,11 +11,11 @@
  * orchestration register there), so this hook does not depend on them.
  */
 import { appendFileSync } from "node:fs";
+import { join } from "node:path";
 import { type MutableRefObject, useCallback, useEffect, useRef } from "react";
 import { computeDiff } from "../../claude/diff.js";
 import { editedPath, readOrNull } from "../../claude/edits.js";
-import { listConversations } from "../../claude/history.js";
-import { titleSession } from "../../claude/titles.js";
+import { projectDir } from "../../claude/history.js";
 import { ClaudeSession, type SessionEvent, type UserContent } from "../../claude/session.js";
 import { loadAgents } from "../../lib/agents.js";
 import { flowsPrompt, loadFlows } from "../../lib/flows.js";
@@ -25,6 +25,7 @@ import { recordUsage } from "../../lib/usage.js";
 import type { ImageAttachment } from "../../lib/image.js";
 import { notify } from "../../lib/notify.js";
 import { redact } from "../../lib/redact.js";
+import { asidePrompt, focusBackupPath, hasAsides, restoreFocusFile, snapshotFocus, withAside, withoutAsides } from "../../lib/aside.js";
 import { withReply } from "../../lib/reply.js";
 import { planRoll } from "../../lib/roll.js";
 import { CONCISE_PROMPT, UI_PROMPT, gitBranch, hasClaudeMd, savedToday } from "../../lib/system.js";
@@ -59,9 +60,8 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   const { dispatch, stateRef, findTab, tab, state } = core;
   const sessions = useRef(new Map<string, Session>());
 
-  /** Reloads what the sidebar shows for a tab: saved conversations, git branch, CLAUDE.md. */
+  /** Reloads what the sidebar shows for a tab: git branch, CLAUDE.md. */
   const refreshTab = useCallback((target: Tab) => {
-    listConversations(target.cwd).then((list) => dispatch({ type: "set-conversations", tabId: target.id, list }));
     gitBranch(target.cwd).then((branch) => dispatch({ type: "set-branch", tabId: target.id, branch }));
     if (hasClaudeMd(target.cwd) && !target.contextFiles.includes("CLAUDE.md")) {
       dispatch({ type: "set-context-files", tabId: target.id, files: ["CLAUDE.md", ...target.contextFiles] });
@@ -148,6 +148,10 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   /** Sends a message: queued context first, secrets masked, images as content blocks. */
   /** When each tab's current turn started, for the usage history (/gastos). */
   const turnStart = useRef(new Map<string, number>());
+  /** A send that is still preparing (cutting asides out of the file) and has not marked the tab busy yet. */
+  const inflight = useRef(new Set<string>());
+  /** Throwaway ACP session for an aside. The tab's real session never sees that question. */
+  const asideRun = useRef<{ tabId: string; session: Session } | undefined>(undefined);
   /** Tool rounds already spent in the current free-agent message. */
   const toolRounds = useRef(new Map<string, ToolBudget>());
 
@@ -158,7 +162,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     return true;
   };
 
-  const send = (target: Tab, text: string, images: ImageAttachment[] = [], reply?: ReplyRef) => {
+  const send = (target: Tab, text: string, images: ImageAttachment[] = [], reply?: ReplyRef, aside = false) => {
     if (isDeepseekModel(tabModel(target, stateRef.current)) && !deepseekKey()) {
       core.notice("o DeepSeek precisa da sua chave de API: /deepseek abre um popup para informá-la (não passa pelo chat)", "error", target.id);
       return;
@@ -168,28 +172,62 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       return;
     }
     if (freeBlocked(target)) return;
+    if (inflight.current.has(target.id)) {
+      dispatch({ type: "queue", tabId: target.id, item: { text, images, reply, aside } });
+      return;
+    }
+    inflight.current.add(target.id);
+    void deliver(target, text, images, reply, aside)
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : String(err);
+        core.notice(`não consegui preparar a mensagem: ${message}`, "error", target.id);
+      })
+      .finally(() => inflight.current.delete(target.id));
+  };
+
+  /**
+   * An in-context message first removes every aside from the screen and, for a
+   * Claude session, from the JSONL, then sends. An aside on Claude is sent on
+   * the live session after the file is copied. An aside on Grok or Copilot goes
+   * to a throwaway session that is shown the conversation.
+   */
+  async function deliver(target: Tab, text: string, images: ImageAttachment[], reply: ReplyRef | undefined, aside: boolean) {
     if (target.mode === "agent" && isFreeModel(tabModel(target, stateRef.current))) toolRounds.current.set(target.id, { rounds: 0, stopped: false });
     else toolRounds.current.delete(target.id);
     if (isDeepseekModel(tabModel(target, stateRef.current))) warnPeak(target.id);
-    // A session past the cap is closed here. The screen keeps the transcript; the
-    // model gets the short brief once, as the first context of a new session.
     let current = target;
-    const modelNow = tabModel(target, stateRef.current);
-    const roll = planRoll(current, !isFreeModel(modelNow));
-    if (roll) {
-      stopSession(current.id);
-      dispatch({ type: "roll-session", tabId: current.id, brief: roll.brief, notice: roll.notice });
-      current = { ...current, sessionId: undefined, pendingContext: [roll.brief, ...current.pendingContext] };
+    if (!aside && hasAsides(current.blocks)) {
+      if (current.permission) {
+        dispatch({ type: "queue", tabId: current.id, item: { text, images, reply, aside } });
+        return;
+      }
+      current = await forgetAsides(current);
+    }
+    const modelNow = tabModel(current, stateRef.current);
+    const acp = acpProviderFor(modelNow);
+    // An aside must not roll: it is about the session the user already has.
+    // The next in-context message, already cleaned, rolls if that session is still too big.
+    if (!aside) {
+      const roll = planRoll(current, !isFreeModel(modelNow));
+      if (roll) {
+        stopSession(current.id);
+        dispatch({ type: "roll-session", tabId: current.id, brief: roll.brief, notice: roll.notice });
+        current = { ...current, sessionId: undefined, pendingContext: [roll.brief, ...current.pendingContext] };
+      }
+    } else if (!acp && current.sessionId && !sessionAgent(current.sessionId)) {
+      await snapshotFocus(join(projectDir(current.cwd), `${current.sessionId}.jsonl`), focusBackupPath(current.sessionId));
     }
     // The quote is an anchor for the model. The bubble keeps the question and the quote apart.
     const asked = withReply(text, reply);
-    let full = current.pendingContext.length ? `${current.pendingContext.join("\n\n")}\n\n${asked}` : asked;
+    const body = aside && acp ? asidePrompt(current.blocks, asked) : aside ? withAside(asked) : asked;
+    // Pending notes belong to the next in-context message. An aside leaves them queued.
+    let full = !aside && current.pendingContext.length ? `${current.pendingContext.join("\n\n")}\n\n${body}` : body;
     if (stateRef.current.redact) {
       const r = redact(full, target.cwd);
       full = r.text;
       if (r.count) core.notice(`${I.shield} ${r.count} dado(s) sensível(is) mascarado(s) antes de enviar · /filtro para desligar`, "info", target.id);
     }
-    dispatch({ type: "send", tabId: current.id, text, images: images.length ? images.map((i) => i.thumb) : undefined, reply });
+    dispatch({ type: "send", tabId: current.id, text, images: images.length ? images.map((i) => i.thumb) : undefined, reply, aside });
     view.setScroll(0);
     const content: UserContent = images.length
       ? [
@@ -198,8 +236,58 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
         ]
       : full;
     turnStart.current.set(current.id, Date.now());
+    if (aside && acp) {
+      askAside(current, content);
+      return;
+    }
     getSession(current).send(content);
-  };
+  }
+
+  /** Stops the Claude process, puts the session file back, and drops the aside bubbles. */
+  async function forgetAsides(tab: Tab): Promise<Tab> {
+    const model = tabModel(tab, stateRef.current);
+    const claudeFile = !!tab.sessionId && !sessionAgent(tab.sessionId) && !acpProviderFor(model);
+    let keepSession = true;
+    if (claudeFile && tab.sessionId) {
+      const session = sessions.current.get(tab.id);
+      if (session) {
+        session.stop();
+        sessions.current.delete(tab.id);
+        if (session instanceof ClaudeSession) await session.whenStopped();
+      }
+      keepSession = await restoreFocusFile(join(projectDir(tab.cwd), `${tab.sessionId}.jsonl`), focusBackupPath(tab.sessionId));
+    } else if (asideRun.current?.tabId === tab.id) {
+      asideRun.current.session.stop();
+      asideRun.current = undefined;
+    }
+    dispatch({ type: "drop-asides", tabId: tab.id, keepSession, resetContext: claudeFile });
+    return {
+      ...tab,
+      blocks: withoutAsides(tab.blocks),
+      sessionId: keepSession ? tab.sessionId : undefined,
+      contextUsed: claudeFile ? 0 : tab.contextUsed,
+    };
+  }
+
+  /** Asks Grok or Copilot on a session that is thrown away. Events still draw in this tab. */
+  function askAside(tab: Tab, content: UserContent) {
+    const model = tabModel(tab, stateRef.current);
+    const provider = acpProviderFor(model);
+    if (!provider) return;
+    const temp = newAcpSession(provider, { cwd: tab.cwd, model, resume: undefined });
+    asideRun.current = { tabId: tab.id, session: temp };
+    temp.subscribe((event) => {
+      if (event.type === "init") return;
+      // A result must not replace the tab's real session id with the throwaway one.
+      const shown = event.type === "result" ? { ...event, sessionId: "" } : event;
+      onEvent(tab.id, temp, shown);
+      if (event.type === "result" || event.type === "exit") {
+        if (asideRun.current?.session === temp) asideRun.current = undefined;
+        temp.stop();
+      }
+    });
+    temp.send(content);
+  }
 
   /** Sends the next queued message of an idle tab. */
   function flushQueue(tabId: string) {
@@ -208,16 +296,19 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (freeBlocked(target)) return;
     const [next] = target.queue;
     dispatch({ type: "dequeue", tabId });
-    send(target, next!.text, next!.images, next!.reply);
+    send(target, next!.text, next!.images, next!.reply, next!.aside);
   }
 
-  /** Stops the running turn of a tab (esc / ctrl+c). */
-  const interrupt = (tabId: string) => sessions.current.get(tabId)?.interrupt();
+  /** Stops the running turn of a tab (esc / ctrl+c). An aside on Grok or Copilot is its own process. */
+  const interrupt = (tabId: string) => {
+    if (asideRun.current?.tabId === tabId) asideRun.current.session.interrupt();
+    else sessions.current.get(tabId)?.interrupt();
+  };
 
   /** Answers the active tab's permission request; `updatedInput` carries your edits. */
   const answerPermission = (choice: "allow" | "always" | "deny", updatedInput?: Record<string, unknown>) => {
     const p = tab.permission;
-    const s = sessions.current.get(tab.id);
+    const s = (asideRun.current?.tabId === tab.id ? asideRun.current.session : undefined) ?? sessions.current.get(tab.id);
     if (!p || !s) return;
     if (choice === "deny") {
       s.respond(p.requestId, { behavior: "deny", message: "O usuário recusou esta ação." });
@@ -319,10 +410,6 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (event.type === "result") {
       logUsage(current, event);
       refreshTab(current);
-      // Claude Code does not name `claude -p` sessions: ask Haiku for a title from the conversation.
-      if (!event.isError && event.sessionId && !sessionAgent(event.sessionId)) {
-        void titleSession(current.cwd, event.sessionId).then((titled) => titled && latest.current.refreshTab(current));
-      }
       listeners.current.turnEnd(tabId, !event.isError);
       setTimeout(() => latest.current.flushQueue(tabId), 0);
     }
@@ -366,6 +453,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     const all = sessions.current;
     return () => {
       for (const s of all.values()) s.stop();
+      asideRun.current?.session.stop();
     };
   }, [refreshTab]);
 

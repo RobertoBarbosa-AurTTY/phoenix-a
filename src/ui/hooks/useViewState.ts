@@ -26,6 +26,10 @@ export function useViewState() {
   /** Message the next send replies to, per tab id. Cleared on send. */
   const [replyTo, setReplyTo] = useState<Record<string, ReplyRef | undefined>>({});
   const clearReply = (tabId: string) => setReplyTo((r) => (r[tabId] ? { ...r, [tabId]: undefined } : r));
+  /** Composer on "fora": the next message is a side question and will not stay in the session. */
+  const [asideOn, setAsideOn] = useState<Record<string, boolean>>({});
+  const toggleAside = (tabId: string) => setAsideOn((a) => ({ ...a, [tabId]: !a[tabId] }));
+  const clearAside = (tabId: string) => setAsideOn((a) => (a[tabId] ? { ...a, [tabId]: false } : a));
   /** Highlighted entry of the `/` or `@` completion list. */
   const [suggestIndex, setSuggestIndex] = useState(0);
   /** Completion closed with esc, as `<kind><start>`, until that token changes. */
@@ -55,12 +59,6 @@ export function useViewState() {
 
   // ---- sidebar
   const [sidebarCursor, setSidebarCursor] = useState(0);
-  /** Conversation search query; undefined = not searching. */
-  const [search, setSearch] = useState<string | undefined>(undefined);
-  /** Sidebar index waiting for "delete? s/n". */
-  const [confirmDelete, setConfirmDelete] = useState<number | undefined>(undefined);
-  /** "Clear all conversations? s/n" is showing. */
-  const [confirmClear, setConfirmClear] = useState(false);
 
   /** Spinner/animation counter, bumped every 120 ms while something is busy or the welcome screen shows. */
   const [frame, setFrame] = useState(0);
@@ -70,10 +68,11 @@ export function useViewState() {
   return {
     focus, setFocus, overlay, setOverlay,
     editor, setEditor, drafts, history, historyPos, attachments, setAttachments, replyTo, setReplyTo, clearReply,
+    asideOn, toggleAside, clearAside,
     suggestIndex, setSuggestIndex, dismissed, setDismissed, files, setFiles,
     scroll, setScroll, selectedTool, setSelectedTool, copied, setCopied,
     selection, setSelection, selAnchor, expandedGroups, toggleGroup,
-    sidebarCursor, setSidebarCursor, search, setSearch, confirmDelete, setConfirmDelete, confirmClear, setConfirmClear,
+    sidebarCursor, setSidebarCursor,
     frame, setFrame, windowFocused,
   };
 }

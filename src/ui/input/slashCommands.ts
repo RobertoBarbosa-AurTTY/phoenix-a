@@ -74,6 +74,12 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
       if (arg) ws.setModel(arg);
       else openModels(ctl);
       return true;
+    case "deepclaude": {
+      const tier = arg.toLowerCase();
+      if (tier === "pro" || tier === "flash") ws.setModel(`deepclaude ${tier}`);
+      else notice("use /deepclaude pro ou /deepclaude flash", "error");
+      return true;
+    }
     case "custo":
     case "cost":
     case "usage": {

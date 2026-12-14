@@ -11,7 +11,6 @@ import { copyToClipboard } from "../../lib/clipboard.js";
 import type { MouseEvent } from "../../lib/terminal.js";
 import { shownLines } from "../../view/logsRows.js";
 import { type Point, selectionText } from "../../view/selection.js";
-import { sidebarItems } from "../sidebarRows.js";
 import type { Ctl } from "../app/controller.js";
 import { findHit } from "../app/hits.js";
 import { CHAT_TOP, type Screen } from "../app/screen.js";
@@ -20,7 +19,7 @@ import { runAction } from "./actions.js";
 
 export function useMouse(ctl: Ctl, screen: Screen, emitter: EventEmitter | undefined) {
   const { core, view, logs, code } = ctl;
-  const { tab, dispatch, stateRef } = core;
+  const { dispatch, stateRef } = core;
   const { overlay, setOverlay, selection, selAnchor } = view;
   const { chatStart, chatH, chatX, chatOuterW, logsH, sidebarW, maxScroll } = screen;
 
@@ -53,8 +52,7 @@ export function useMouse(ctl: Ctl, screen: Screen, emitter: EventEmitter | undef
         const max = Math.max(0, shownLines(stream, logs.logsView.errorsOnly).length - (logsH - 1));
         logs.setLogsView((v) => ({ ...v, scroll: Math.max(0, Math.min(max, v.scroll - dir * 3)) }));
       } else if (sidebarW && e.x < sidebarW && e.y >= 2) {
-        const max = sidebarItems(tab, view.search).length - 1;
-        view.setSidebarCursor((c) => Math.max(0, Math.min(max, c + dir)));
+        // Nothing to scroll in the sidebar.
       } else {
         view.setScroll((s) => Math.max(0, Math.min(maxScroll, Math.min(s, maxScroll) - dir * 3)));
       }

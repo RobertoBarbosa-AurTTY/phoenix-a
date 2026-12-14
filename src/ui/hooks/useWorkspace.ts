@@ -1,15 +1,13 @@
 /**
- * Tabs, conversations and session settings: open/close/switch tabs, start or
- * load a conversation, delete conversations, undo a turn, and the settings
+ * Tabs, conversations and session settings: open/close/switch tabs, start a
+ * new conversation, undo a turn, and the settings
  * that restart idle sessions (mode, model, effort, secrets, filter, tickets).
  * Settings are saved to the config file whenever they change.
  */
-import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { useEffect } from "react";
 import { restoreTurn } from "../../claude/edits.js";
-import { loadConversation } from "../../claude/history.js";
 import { addSecret } from "../../lib/redact.js";
 import { shortPath } from "../../lib/sourceRefs.js";
 import { expandHome, saveConfig, shortModel, tildePath } from "../../lib/system.js";
@@ -19,7 +17,6 @@ import { normalizeModelId } from "../../providers/deepseek.js";
 import { acpProviderFor, sessionAgent } from "../../providers/index.js";
 import type { Tab } from "../../state/types.js";
 import { themes } from "../../theme.js";
-import { sidebarItems } from "../sidebarRows.js";
 import { EFFORTS } from "../app/commands.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
@@ -58,66 +55,11 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     stopSession(tab.id);
     dispatch({ type: "new-conversation", tabId: tab.id });
     view.clearReply(tab.id);
+    view.clearAside(tab.id);
     view.setSelectedTool(undefined);
     view.setScroll(0);
     view.setFocus("input");
   };
-
-  /** Opens the sidebar entry at `index` (0 = "nova conversa"). */
-  const openConversation = async (index: number) => {
-    const item = sidebarItems(tab, view.search)[index];
-    if (!item) return;
-    if (item === "new") return newConversation();
-    if (item.id === tab.sessionId) return view.setFocus("input");
-    if (tab.busy) return notice("espere a resposta terminar (ou esc para cancelar) antes de trocar de conversa");
-    stopSession(tab.id);
-    const blocks = await loadConversation(item.file);
-    dispatch({ type: "load-conversation", tabId: tab.id, sessionId: item.id, blocks });
-    view.clearReply(tab.id);
-    view.setSelectedTool(undefined);
-    view.setScroll(0);
-    view.setSearch(undefined);
-    view.setFocus("input");
-  };
-
-  /** Moves files to the trash with `gio trash`; `done(ok)` runs when it finishes. */
-  const trash = (paths: string[], onMissing: string, done: (ok: boolean) => void) => {
-    const proc = spawn("gio", ["trash", ...paths], { stdio: "ignore" });
-    proc.on("error", () => notice(onMissing, "error"));
-    proc.on("close", (code) => done(code === 0));
-  };
-
-  /** Moves a saved conversation (and its side folder) to the trash. */
-  function deleteConversation(index: number) {
-    view.setConfirmDelete(undefined);
-    const item = sidebarItems(tab, view.search)[index];
-    if (!item || item === "new") return;
-    const targets = [item.file, item.file.replace(/\.jsonl$/, "")].filter((p) => existsSync(p));
-    const target = tab;
-    const search = view.search;
-    trash(targets, "não consegui excluir: o comando gio não está disponível", (ok) => {
-      if (!ok) return notice(`não consegui mover "${item.title}" para a lixeira`, "error");
-      if (target.sessionId === item.id) newConversation();
-      view.setSidebarCursor((c) => Math.max(0, Math.min(c, sidebarItems(target, search).length - 2)));
-      notice(`${I.trash} "${item.title}" foi para a lixeira`);
-      refreshTab(target);
-    });
-  }
-
-  /** Moves every conversation of the project to the trash, except the one open now. */
-  function clearConversations() {
-    view.setConfirmClear(false);
-    const target = tab;
-    const items = target.conversations.filter((c) => c.id !== target.sessionId);
-    if (!items.length) return notice("não há conversas para limpar");
-    const targets = items.flatMap((c) => [c.file, c.file.replace(/\.jsonl$/, "")]).filter((p) => existsSync(p));
-    trash(targets, "não consegui limpar: o comando gio não está disponível", (ok) => {
-      if (!ok) notice("algumas conversas não foram para a lixeira", "error");
-      else notice(`${I.broom} ${items.length} conversa${items.length === 1 ? "" : "s"} foram para a lixeira`);
-      view.setSidebarCursor(0);
-      refreshTab(target);
-    });
-  }
 
   /** Puts back the files Claude changed in the turn starting at `firstId`, and tells Claude. */
   function undoTurn(firstId: string) {
@@ -154,7 +96,6 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     view.setSelectedTool(undefined);
     view.setScroll(0);
     view.setSidebarCursor(0);
-    view.setSearch(undefined);
   };
 
   /**
@@ -209,7 +150,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     if (tab.busy) return notice("espere a resposta terminar antes de trocar o modelo");
     const raw = model?.trim();
     if (raw && raw.toLowerCase().replace(/\s+/g, "-") === "deepclaude") {
-      return notice("use /modelo deepclaude pro ou /modelo deepclaude flash", "error");
+      return notice("use /deepclaude pro ou /deepclaude flash", "error");
     }
     const next = raw ? normalizeModelId(raw) : state.defaultModel;
     const from = sessionAgent(tab.sessionId);
@@ -280,7 +221,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
   };
 
   return {
-    newConversation, openConversation, deleteConversation, clearConversations, undoTurn, mentionSource,
+    newConversation, undoTurn, mentionSource,
     switchTab, addTab, closeTab, openNewTabPrompt,
     setMode, toggleMode, setModel, setSecret, setEffort, setRedact, setTickets, setPrune, cycleTheme,
   };

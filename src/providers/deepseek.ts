@@ -11,9 +11,9 @@ import { dirname, join } from "node:path";
 import { configDir } from "../lib/system.js";
 
 const BASE_URL = "https://api.deepseek.com/anthropic";
-/** API id for `/modelo deepclaude flash`. */
+/** API id for `/deepclaude flash`. */
 export const DEEPSEEK_DEFAULT = "deepseek-flash";
-/** API id for `/modelo deepclaude pro`. */
+/** API id for `/deepclaude pro`. */
 export const DEEPCLAUDE_PRO = "deepseek-v4-pro";
 
 const deepclaudeKey = (model: string) => model.trim().toLowerCase().replace(/\s+/g, "-");

@@ -277,7 +277,7 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   is empty; the timer stops as soon as the conversation starts.
 - **Tabs per project directory**, restored on the next start: `alt+1…9`, `/aba <dir>`, or the `+`
   in the header; the `✕` next to a tab (or `/fechar`) closes it.
-- **Sidebar** with the directory's conversations (resumable and searchable; the broom clears them all, except the open one, to the trash), files in context, MCP
+- **Sidebar** with "new conversation" (conversations are disposable: there is no list to go back to, and every start is a fresh one), files in context, MCP
   servers and Claude's task list; `^b` shows or hides it.
 - **Bubbles:** yours on the right, Claude's on the left, with times. Code blocks and commands
   (Bash calls and `!` shell lines) have a copy button; for any other text, drag to select. Tool calls
@@ -399,6 +399,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/economia [on\|off]` | prune old tool outputs on the free model; Claude and paid DeepSeek stay intact |
 | `/agentes [name]` | choose an agent, or open the list to edit their `.md` |
 | `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |
+| `/deepclaude pro`, `/deepclaude flash` | DeepClaude on this tab |
 | `/esforco low\|medium\|high` | reasoning effort |
 | `/detalhes` | show or fold tool steps |
 | `/chat`, `/agente` | mode |

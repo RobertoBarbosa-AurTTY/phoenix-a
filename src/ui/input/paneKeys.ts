@@ -1,11 +1,10 @@
 /**
  * Keys for each pane when no overlay is open: the message input, the chat
- * (tool rows), the sidebar (conversations), the logs panel and the bubble
+ * (tool rows), the sidebar ("nova conversa"), the logs panel and the bubble
  * code editor. `cycleFocus` moves between panes with tab.
  */
 import { clipboardText } from "../../lib/image.js";
 import { shownLines } from "../../view/logsRows.js";
-import { sidebarItems } from "../sidebarRows.js";
 import type { Ctl } from "../app/controller.js";
 import { codeKey, editKey, normalizeNewlines } from "../app/keys.js";
 import type { Screen } from "../app/screen.js";
@@ -31,44 +30,12 @@ export function cycleFocus(ctl: Ctl, screen: Screen, extra = 0) {
     view.setSelectedTool(last);
     screen.ensureVisible(last);
   }
-  if (next !== "sidebar") view.setSearch(undefined);
 }
 
 export function sidebarKeys(ctl: Ctl, input: string, key: InkKey) {
-  const { view, core, workspace: ws } = ctl;
-  const { search, sidebarCursor, setSidebarCursor } = view;
-  const items = sidebarItems(core.tab, search);
-  if (search !== undefined) {
-    if (key.escape) return view.setSearch(undefined);
-    if (key.return) return ws.openConversation(sidebarCursor);
-    if (key.backspace || key.delete) {
-      view.setSearch(search.slice(0, -1));
-      return setSidebarCursor(1);
-    }
-    if (key.upArrow) return setSidebarCursor((c) => Math.max(0, c - 1));
-    if (key.downArrow) return setSidebarCursor((c) => Math.min(items.length - 1, c + 1));
-    if (input && !key.ctrl && !key.meta) {
-      view.setSearch(search + input);
-      setSidebarCursor(1);
-    }
-    return;
-  }
-  if (view.confirmClear) {
-    if (input === "s" || input === "y" || key.return) return ws.clearConversations();
-    return view.setConfirmClear(false);
-  }
-  if (view.confirmDelete !== undefined) {
-    if (input === "s" || input === "y" || key.return) return ws.deleteConversation(view.confirmDelete);
-    return view.setConfirmDelete(undefined);
-  }
-  if (input === "d" || key.delete) return sidebarCursor > 0 ? view.setConfirmDelete(sidebarCursor) : undefined;
-  if (input === "L") return view.setConfirmClear(true);
+  const { view, workspace: ws } = ctl;
   if (key.escape) return view.setFocus("input");
-  if (key.upArrow || input === "k") return setSidebarCursor((c) => Math.max(0, c - 1));
-  if (key.downArrow || input === "j") return setSidebarCursor((c) => Math.min(items.length - 1, c + 1));
-  if (key.return) return ws.openConversation(sidebarCursor);
-  if (input === "/") return view.setSearch("");
-  if (input === "n") return ws.newConversation();
+  if (key.return || input === "n") return ws.newConversation();
 }
 
 export function chatKeys(ctl: Ctl, screen: Screen, input: string, key: InkKey) {

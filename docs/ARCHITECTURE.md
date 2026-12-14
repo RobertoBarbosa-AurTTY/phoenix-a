@@ -104,7 +104,7 @@ useAppCore ─ useViewState ─ useSessions ─ useFlows ─ useTickets ─ useA
 | `useFileEditor` | the .md editor overlay shared by agents, tickets and flows |
 | `useLogsPanel` | log stream (docker or command), error selection, "investigate" |
 | `useCodeEdit` | the code editor inside bubbles (permission, applied edit, code block) |
-| `useWorkspace` | tabs, conversations (open, delete, clear), undo, settings that restart idle sessions, saving config |
+| `useWorkspace` | tabs, new conversation, undo, settings that restart idle sessions, saving config |
 
 **Session events and later hooks.** `useSessions` is created before tickets and flows, but its
 events must reach them. It calls `listeners` (`ticketsChanged`, `ticketEvent`, `turnEnd`), and
@@ -161,11 +161,6 @@ stale information.
   new conversation on the next message.
 - Both expose the same surface (`send`, `respond`, `interrupt`, `stop`, `subscribe`), typed as
   `Session` in `ui/app/types.ts`.
-- `claude/titles.ts`: conversation titles. Claude Code only names its interactive sessions, so
-  after a turn of a `claude -p` session ends, Haiku reads the start of the conversation and an
-  `ai-title` entry is appended to the session file (the format Claude Code uses). A title is made
-  after the first answer and made once more at 6 messages. Titles set by you or by Claude Code are
-  left alone.
 - `claude/edits.ts` has the edit-tool helpers: which file a tool writes, snapshots for undo,
   restoring a turn, and the editable field of a tool call.
 

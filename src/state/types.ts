@@ -15,6 +15,8 @@ export interface QueuedMessage {
   text: string;
   images?: ImageAttachment[];
   reply?: ReplyRef;
+  /** Queued while the composer was on "fora": answered, then dropped with the other asides. */
+  aside?: boolean;
 }
 
 export type ToolStatus = "running" | "ok" | "error" | "denied";
@@ -33,7 +35,7 @@ export interface DiffInfo {
 export type Agent = "grok" | "copilot" | "deepseek";
 
 export type Block =
-  | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[]; reply?: ReplyRef }
+  | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[]; reply?: ReplyRef; aside?: boolean }
   | { kind: "text"; id: string; text: string; at?: number; edited?: number[]; agent?: Agent }
   | {
       kind: "tool";
@@ -102,14 +104,6 @@ export interface Task {
   status: "pending" | "in_progress" | "completed";
 }
 
-export interface Conversation {
-  id: string;
-  file: string;
-  title: string;
-  mtime: number;
-  messages: number;
-}
-
 export type Mode = "agent" | "chat";
 
 export interface Tab {
@@ -144,7 +138,6 @@ export interface Tab {
   branch?: string;
   mode: Mode;
   alwaysAllow: string[];
-  conversations: Conversation[];
   /** Finished or needs attention while you were looking elsewhere. */
   unread?: boolean;
 }

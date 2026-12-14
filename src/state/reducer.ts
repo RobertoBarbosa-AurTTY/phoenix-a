@@ -1,6 +1,7 @@
 import { basename, isAbsolute, relative } from "node:path";
 import type { PlanLimits, SessionEvent } from "../claude/session.js";
-import type { AppState, Block, FlowBlock, Conversation, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
+import { withoutAsides } from "../lib/aside.js";
+import type { AppState, Block, FlowBlock, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
 import { sessionAgent } from "../providers/index.js";
 import { isDeepseekModel } from "../providers/deepseek.js";
@@ -11,14 +12,15 @@ export type Action =
   | { type: "patch-tool"; tabId: string; toolId: string; patch: Partial<ToolBlock> }
   | { type: "edit-text-block"; tabId: string; blockId: string; text: string; n: number }
   | { type: "add-context"; tabId: string; text: string }
-  | { type: "send"; tabId: string; text: string; images?: ImageThumb[]; reply?: ReplyRef }
+  | { type: "send"; tabId: string; text: string; images?: ImageThumb[]; reply?: ReplyRef; aside?: boolean }
+  /** The next in-context message is going out: drop every aside and the answer that followed it. */
+  | { type: "drop-asides"; tabId: string; keepSession: boolean; resetContext: boolean }
   | { type: "queue"; tabId: string; item: QueuedMessage }
   | { type: "dequeue"; tabId: string }
   | { type: "shell"; tabId: string; command: string; output: string; exitCode: number }
   | { type: "notice"; tabId: string; text: string; tone: "info" | "error" }
   /** A Markdown message made by Phoenix itself (/gastos, /req); `context` also goes to the model with the next message. */
   | { type: "add-report"; tabId: string; text: string; context?: string }
-  | { type: "load-conversation"; tabId: string; sessionId: string; blocks: Block[] }
   | { type: "new-conversation"; tabId: string }
   /** The live session was too big: drop it and carry a short brief into the next one. */
   | { type: "roll-session"; tabId: string; brief: string; notice: string }
@@ -28,7 +30,6 @@ export type Action =
   | { type: "set-model"; tabId: string; model?: string }
   | { type: "set-branch"; tabId: string; branch?: string }
   | { type: "set-unread"; tabId: string; unread: boolean }
-  | { type: "set-conversations"; tabId: string; list: Conversation[] }
   | { type: "set-context-files"; tabId: string; files: string[] }
   | { type: "add-tab"; tab: Tab }
   | { type: "close-tab"; tabId: string }
@@ -87,7 +88,6 @@ export function newTab(cwd: string, model?: string): Tab {
     contextWindow: 200_000,
     mode: "agent",
     alwaysAllow: [],
-    conversations: [],
   };
 }
 
@@ -152,11 +152,33 @@ function tabReducer(tab: Tab, action: Action): Tab {
     case "send":
       return {
         ...tab,
-        blocks: [...tab.blocks, { kind: "user", id: nextId(), text: action.text, at: Date.now(), images: action.images, reply: action.reply }],
+        blocks: [
+          ...tab.blocks,
+          {
+            kind: "user",
+            id: nextId(),
+            text: action.text,
+            at: Date.now(),
+            images: action.images,
+            reply: action.reply,
+            ...(action.aside ? { aside: true } : {}),
+          },
+        ],
         busy: true,
         thinking: true,
-        pendingContext: [],
+        // An aside must not eat notes that the next in-context message still needs.
+        pendingContext: action.aside ? tab.pendingContext : [],
       };
+    case "drop-asides": {
+      const blocks = withoutAsides(tab.blocks);
+      if (blocks.length === tab.blocks.length) return tab;
+      return {
+        ...tab,
+        blocks: [...blocks, { kind: "notice", id: nextId(), text: "dúvidas à parte tiradas do contexto", tone: "info" }],
+        ...(action.keepSession ? {} : { sessionId: undefined }),
+        ...(action.resetContext ? { contextUsed: 0 } : {}),
+      };
+    }
     case "queue":
       return { ...tab, queue: [...tab.queue, action.item] };
     case "dequeue":
@@ -184,23 +206,6 @@ function tabReducer(tab: Tab, action: Action): Tab {
         ...tab,
         blocks: [...tab.blocks, { kind: "text", id: nextId(), text: action.text, at: Date.now() }],
         pendingContext: action.context ? [...tab.pendingContext, action.context] : tab.pendingContext,
-      };
-    case "load-conversation":
-      return {
-        ...tab,
-        sessionId: action.sessionId,
-        blocks: action.blocks,
-        busy: false,
-        thinking: false,
-        permission: undefined,
-        tasks: [],
-        tokensIn: 0,
-        tokensOut: 0,
-        cacheRead: 0,
-        contextUsed: 0,
-        contextFiles: collectFiles(tab, action.blocks),
-        foldedAt: undefined,
-        foldedBrief: undefined,
       };
     case "new-conversation":
       return {
@@ -252,8 +257,6 @@ function tabReducer(tab: Tab, action: Action): Tab {
       return { ...tab, branch: action.branch };
     case "set-unread":
       return { ...tab, unread: action.unread };
-    case "set-conversations":
-      return { ...tab, conversations: action.list };
     case "set-context-files":
       return { ...tab, contextFiles: action.files };
     case "session":
@@ -474,12 +477,6 @@ function trackTool(tab: Tab, name: string, input: Record<string, unknown>): Tab 
     };
   }
   return next;
-}
-
-function collectFiles(tab: Tab, blocks: Block[]): string[] {
-  let next: Tab = { ...tab, contextFiles: tab.contextFiles.filter((f) => f === "CLAUDE.md"), tasks: [] };
-  for (const b of blocks) if (b.kind === "tool") next = trackTool(next, b.name, b.input);
-  return next.contextFiles;
 }
 
 /**

@@ -7,6 +7,7 @@
  * Cached providers (Claude, DeepSeek, Grok) roll at 80k tokens or half the
  * window. The free model resends every token, so it rolls at 40k.
  */
+import { peelAside, withoutAsides } from "./aside.js";
 import { peelReply } from "./reply.js";
 import type { Block, Tab, ToolBlock } from "../state/types.js";
 
@@ -74,9 +75,11 @@ function fileOf(block: ToolBlock, cwd: string): string | undefined {
  * files touched, open tasks. Tool output is left out. Capped at BRIEF_CHARS.
  */
 export function sessionBrief(blocks: Block[], tab: Pick<Tab, "cwd" | "tasks" | "foldedBrief">): string | undefined {
+  // An aside is about to be deleted, or already should be: it is not part of the work.
+  blocks = withoutAsides(blocks);
   const users = blocks
     .filter((b) => b.kind === "user")
-    .map((b) => oneLine(peelReply(b.text).text, 140))
+    .map((b) => oneLine(peelReply(peelAside(b.text).text).text, 140))
     .filter(Boolean);
   if (!users.length && !tab.foldedBrief) return undefined;
 

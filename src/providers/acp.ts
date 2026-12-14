@@ -101,7 +101,7 @@ export class AcpSession {
     this.ready!
       .then((sessionId) => this.call("session/prompt", { sessionId, prompt }))
       .then((msg) => {
-        if (msg.error) return this.result(true, msg.error.message ?? `erro do ${this.provider.label}`);
+        if (msg.error) return this.result(true, rpcErrorText(msg.error) ?? `erro do ${this.provider.label}`);
         const u = msg.result?.usage;
         if (u && this.provider.resultUsage) this.usage(u);
         this.result(false);
@@ -309,4 +309,10 @@ export class AcpSession {
     this.inputs.set(id, tool.input);
     this.emit({ type: "permission", requestId, toolName: tool.name, toolUseId: id, input: tool.input, description: call.title });
   }
+}
+
+/** JSON-RPC errors often say only "Internal error"; the real cause (e.g. HTTP 402, no balance) is in `data.message`. */
+function rpcErrorText(error: { message?: string; data?: { message?: string } }): string | undefined {
+  const detail = error.data?.message?.replace(/^API error \(status (\d+)[^)]*\):\s*/, "HTTP $1: ");
+  return detail || error.message;
 }

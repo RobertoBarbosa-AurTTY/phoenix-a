@@ -36,13 +36,14 @@ export function submit(ctl: Ctl, current: ed.Editor = ctl.view.editor) {
     if (runCommand(ctl, name, arg.trim())) return;
   }
   const reply = view.replyTo[tab.id];
+  const aside = !!view.asideOn[tab.id];
   view.setAttachments((a) => ({ ...a, [tab.id]: [] }));
   if (reply) view.clearReply(tab.id);
   if (tab.busy) {
-    dispatch({ type: "queue", tabId: tab.id, item: { text, images, reply } });
+    dispatch({ type: "queue", tabId: tab.id, item: { text, images, reply, aside } });
     return;
   }
-  sessions.send(tab, text, images, reply);
+  sessions.send(tab, text, images, reply, aside);
 }
 
 /** ctrl+v: an image in the clipboard becomes an attachment; text is pasted as usual. */

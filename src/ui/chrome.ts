@@ -184,13 +184,23 @@ export interface InputView {
   placeholder?: string;
   hint: Seg[];
   maxLines: number;
+  /** Pinned on the right of the top border. The context switch lives there. */
+  corner?: Seg[];
+  /** Border color. The aside mode paints the box so the switch is obvious. */
+  border?: string;
+}
+
+/** The right-corner switch: "contexto" keeps the message, "à parte" is a side question. */
+export function contextCorner(aside: boolean, t: Theme): Seg[] {
+  if (aside) return [{ text: " à parte ", fg: t.bg, bg: t.yellow, bold: true, action: "aside:toggle" }];
+  return [{ text: " contexto ", fg: t.text, action: "aside:toggle" }];
 }
 
 /** The rounded input box: border, text with cursor, hint line. */
 export function inputRows(v: InputView, cols: number, t: Theme): Row[] {
   // No fill inside the border: the line sits mid-cell, so a cell background would spill past it.
   const bg = undefined;
-  const border = v.focused ? t.accent : t.line;
+  const border = v.border ?? (v.focused ? t.accent : t.line);
   const inner = cols - 4;
   const textCols = inner - 2;
 
@@ -255,11 +265,17 @@ export function inputRows(v: InputView, cols: number, t: Theme): Row[] {
   const top = "╭─";
   const rows: Row[] = [];
   const titleW = segsWidth(titleSegs);
+  const corner = v.corner ?? [];
+  const cornerW = segsWidth(corner);
+  const room = cols - 3 - titleW;
+  const usedCorner = cornerW > 0 && cornerW < room ? corner : [];
   rows.push({
     segs: [
       { text: top, fg: border },
       ...titleSegs,
-      { text: "─".repeat(Math.max(0, cols - 3 - titleW)) + "╮", fg: border },
+      { text: "─".repeat(Math.max(0, room - segsWidth(usedCorner))), fg: border },
+      ...usedCorner,
+      { text: "╮", fg: border },
     ],
   });
   const boxed = (segs: Seg[]): Row => ({

@@ -3,9 +3,10 @@
  * (or ⏎ on a selected chat row) runs it here.
  *
  *   tab:<i> tabclose:<i> newtab          header tabs
- *   conv:<i> convdel… convclear… search  sidebar conversations
+ *   conv:0                               sidebar "nova conversa"
  *   tool:<id> group:<id> msg:<id>        chat rows (msg selects a message; ⏎ again or r replies)
  *   reply:<id> unreply                   quote a message, or clear the quote
+ *   aside:toggle                         inside / outside the session context
  *   undo:<id>
  *   perm:s|S|n|e                         permission buttons
  *   cedit:<what> ce:save|cancel          code editors
@@ -87,31 +88,8 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     // ---- sidebar
     case "sidebar-expand":
       return dispatch({ type: "set-sidebar-mini", mini: false });
-    case "convdel":
-      view.setFocus("sidebar");
-      view.setSidebarCursor(Number(rest));
-      return view.setConfirmDelete(Number(rest));
-    case "convdel-yes":
-      return ws.deleteConversation(Number(rest));
-    case "convdel-no":
-      return view.setConfirmDelete(undefined);
     case "conv":
-      if (state.sidebarMini) dispatch({ type: "set-sidebar-mini", mini: false });
-      view.setConfirmDelete(undefined);
-      view.setFocus("sidebar");
-      view.setSidebarCursor(Number(rest));
-      return void ws.openConversation(Number(rest));
-    case "search":
-      if (state.sidebarMini) dispatch({ type: "set-sidebar-mini", mini: false });
-      view.setFocus("sidebar");
-      return view.setSearch("");
-    case "convclear":
-      view.setFocus("sidebar");
-      return view.setConfirmClear(true);
-    case "convclear-yes":
-      return ws.clearConversations();
-    case "convclear-no":
-      return view.setConfirmClear(false);
+      return ws.newConversation();
 
     // ---- chat
     case "tool":
@@ -132,6 +110,9 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return quoteMessage(ctl, rest);
     case "unreply":
       return view.clearReply(tab.id);
+    case "aside":
+      if (rest === "toggle") view.toggleAside(tab.id);
+      return;
     case "perm":
       if (!tab.permission) return;
       if (rest === "s") return sessions.answerPermission("allow");

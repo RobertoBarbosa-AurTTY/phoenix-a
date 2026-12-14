@@ -61,10 +61,13 @@ export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): Cha
 
   const claudeW = claudeWidth(cols);
   const rows: Row[] = [];
+  let asideTurn = false;
   for (const turn of groupTurns(tab.blocks)) {
     if (rows.length > 0) rows.push(blankRow());
-    if (turn.kind === "user") rows.push(...userBubble(turn.block, ctx));
-    else if (turn.kind === "claude") rows.push(...claudeBubble(turn.blocks, ctx, claudeW));
+    if (turn.kind === "user") {
+      asideTurn = !!turn.block.aside;
+      rows.push(...userBubble(turn.block, ctx));
+    } else if (turn.kind === "claude") rows.push(...claudeBubble(turn.blocks, ctx, claudeW, asideTurn));
     else rows.push(...blockRows(turn.block, { ...ctx, cols: claudeW }));
   }
 
@@ -84,7 +87,7 @@ export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): Cha
     rows.push(
       blankRow(),
       ...userBubble(
-        { kind: "user", id: `queued-${i}`, text: `${q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})`, reply: q.reply },
+        { kind: "user", id: `queued-${i}`, text: `${q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})`, reply: q.reply, aside: q.aside },
         { ...ctx, t: dimTheme(t) },
       ),
     );
@@ -249,6 +252,7 @@ function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
   const w = inner + PAD * 2;
   const meta: Seg[] = [
     { text: "você", fg: t.blue, bold: true },
+    ...(b.aside ? [{ text: " · à parte", fg: t.yellow }] : []),
     ...(b.at ? [{ text: ` · ${hhmm(b.at)}`, fg: t.dim }] : []),
     { text: " " },
     ...(on ? [{ text: `${I.reply} responder`, fg: t.accent, action: `reply:${b.id}` }] : []),
@@ -271,7 +275,7 @@ function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
   );
 }
 
-function claudeBubble(blocks: Block[], ctx: Ctx, w: number): Row[] {
+function claudeBubble(blocks: Block[], ctx: Ctx, w: number, aside = false): Row[] {
   const { t } = ctx;
   const inner = w - PAD * 2;
   const innerCtx: Ctx = { ...ctx, cols: inner };
@@ -319,6 +323,7 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number): Row[] {
     ? [{ text: ` ${I[agent]} `, fg: t.text }, { text: agent, fg: t.text, bold: true }]
     : [{ text: " ✻ ", fg: t.accent }, { text: "claude", fg: t.accent, bold: true }];
   if (at) left.push({ text: ` · ${hhmm(at)}`, fg: t.dim });
+  if (aside) left.push({ text: " · à parte", fg: t.yellow });
   const right: Seg[] = [];
   const edits = blocks.filter((b): b is ToolBlock => b.kind === "tool" && b.status === "ok" && b.snapshot?.after !== undefined);
   if (edits.length) {
@@ -777,8 +782,6 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
       { text: " ajuda", fg: t.dim },
     ]),
     blankRow(),
-    tab.conversations.length
-      ? center([{ text: `${tab.conversations.length} conversa(s) anteriores no painel ao lado (tab para navegar)`, fg: t.dim }])
-      : blankRow(),
+    blankRow(),
   ].map((r) => ({ ...r, segs: r.segs.filter((s) => width(s.text) > 0) }));
 }
