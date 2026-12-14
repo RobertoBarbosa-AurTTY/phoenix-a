@@ -48,7 +48,7 @@ export function submit(ctl: Ctl, current: ed.Editor = ctl.view.editor) {
 
 /** ctrl+v: an image in the clipboard becomes an attachment; text is pasted as usual. */
 export async function pasteFromClipboard(ctl: Ctl) {
-  const { view } = ctl;
+  const { view, core } = ctl;
   const tabId = ctl.core.tab.id;
   const image = await clipboardImage();
   if (image) {
@@ -58,6 +58,7 @@ export async function pasteFromClipboard(ctl: Ctl) {
   }
   const text = normalizeNewlines(await clipboardText());
   if (text) view.setEditor((e) => ed.insert(e, text));
+  else core.notice("área de transferência vazia ou indisponível · instale wl-clipboard (Wayland) ou xclip (X11)", "error");
 }
 
 /** Replaces the token under the cursor with the highlighted suggestion; false if nothing changed. */

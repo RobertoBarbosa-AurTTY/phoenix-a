@@ -91,7 +91,8 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     if (key.ctrl && input === "l") return logs.streamRef.current ? view.setFocus(focus === "logs" ? "input" : "logs") : void logs.openLogs("");
     if (key.ctrl && input === "t") return ws.cycleTheme();
     if (key.ctrl && input === "n") return ws.newConversation();
-    if (key.ctrl && input === "v" && !tab.permission) return void pasteFromClipboard(ctl);
+    // alt+v is the same as ctrl+v: Windows Terminal swallows ctrl+v with an image-only clipboard.
+    if ((key.ctrl || key.meta) && input.toLowerCase() === "v" && !tab.permission) return void pasteFromClipboard(ctl);
     if (key.meta && /^[1-9]$/.test(input)) return ws.switchTab(Number(input) - 1);
     if (key.tab && key.shift) return ws.toggleMode();
     if (key.pageUp) return view.setScroll(Math.min(screen.maxScroll, screen.clampedScroll + page));

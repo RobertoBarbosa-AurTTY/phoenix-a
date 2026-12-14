@@ -84,11 +84,12 @@ chmod +x ~/.local/bin/phx
 ```
 
 <details>
-<summary><b>Optional tools (Linux/X11)</b></summary>
+<summary><b>Optional tools (Linux)</b></summary>
 
 | Tool | Used for |
 |------|----------|
-| `xclip` | copying, and pasting images |
+| `wl-clipboard` (`wl-paste`) | clipboard access on Wayland |
+| `xclip` | clipboard access on X11 |
 | `imagemagick` (`magick`) | image thumbnails |
 | `notify-send`, `xdotool` | notifications and the window urgency hint |
 | `gio` | moving deleted conversations to the trash |
@@ -366,7 +367,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `⇧tab` | agent / chat mode |
 | `s` `S` `n` `e` | permission: allow, always this session, deny, edit inside the bubble |
 | `ctrl+s` | save the inline code editor |
-| `ctrl+v` | paste an image (or text) from the clipboard |
+| `ctrl+v`, `ctrl+shift+v` or `alt+v` | paste an image (or text) from the clipboard (`alt+v` when Windows Terminal swallows `ctrl+v`) |
 | `ctrl+l` | open or focus the logs panel |
 | `ctrl+k` | command palette |
 | `ctrl+g` | agents: choose, edit or create |
@@ -451,6 +452,7 @@ Per-machine, not in the repository:
 | Panels and bubbles are navy blue | the terminal does not announce truecolor, so the theme falls back to 256 colours. Windows Terminal supports it but does not set the variable: `export COLORTERM=truecolor` (for example in the wrapper or your shell profile) |
 | Icons are tiny or squeezed | use the regular Nerd Font variant (e.g. `JetBrainsMono Nerd Font`), not the *Mono* one (`JetBrainsMono NF`), which shrinks each icon to one cell |
 | A strip on the right is not filled | that is the terminal's padding and scrollbar; in Windows Terminal set `"padding": "0"` and `"scrollbarState": "hidden"` on the profile |
+| Pasting an image does nothing | install `wl-clipboard` on Wayland or `xclip` on X11, copy the image in another app, then use `ctrl+v`, `ctrl+shift+v` or `alt+v` in Phoenix A. In Windows Terminal, `ctrl+v` is bound to the terminal's own paste and is not sent when the clipboard holds only an image: use `alt+v`. `ctrl+c` interrupts the current answer, clears a non-empty input, or exits when the input is empty |
 
 ## How it works
 

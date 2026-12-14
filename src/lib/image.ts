@@ -22,6 +22,31 @@ export interface ImageThumb {
 
 const MAX_BYTES = 3_500_000;
 
+/** Types the API accepts directly; anything else (BMP from Windows/WSLg) is converted to PNG. */
+const API_MIMES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+const IMAGE_MIMES = [...API_MIMES, "image/bmp"];
+const TEXT_MIMES = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT"];
+
+type ClipboardBackend = {
+  targets: [string, string[]];
+  image: (mime: string) => [string, string[]];
+  text: (mime: string) => [string, string[]];
+};
+
+function clipboardBackends(): ClipboardBackend[] {
+  const wayland: ClipboardBackend = {
+    targets: ["wl-paste", ["--list-types"]],
+    image: (mime) => ["wl-paste", ["--type", mime]],
+    text: (mime) => ["wl-paste", ["--no-newline", "--type", mime]],
+  };
+  const x11: ClipboardBackend = {
+    targets: ["xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"]],
+    image: (mime) => ["xclip", ["-selection", "clipboard", "-t", mime, "-o"]],
+    text: (mime) => ["xclip", ["-selection", "clipboard", "-t", mime, "-o"]],
+  };
+  return process.env.WAYLAND_DISPLAY ? [wayland, x11] : [x11, wayland];
+}
+
 function run(cmd: string, args: string[], input?: Buffer): Promise<Buffer | undefined> {
   return new Promise((done) => {
     const p = spawn(cmd, args, { stdio: ["pipe", "pipe", "ignore"] });
@@ -36,25 +61,42 @@ function run(cmd: string, args: string[], input?: Buffer): Promise<Buffer | unde
 
 /** The clipboard image (PNG/JPEG), if the clipboard holds one. */
 export async function clipboardImage(): Promise<ImageAttachment | undefined> {
-  const targets = (await run("xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"]))?.toString() ?? "";
-  const mime = ["image/png", "image/jpeg", "image/webp"].find((m) => targets.includes(m));
-  if (!mime) return undefined;
-  const raw = await run("xclip", ["-selection", "clipboard", "-t", mime, "-o"]);
-  if (!raw?.length) return undefined;
-  return prepare(raw, mime);
+  for (const backend of clipboardBackends()) {
+    const targets = (await run(...backend.targets))?.toString() ?? "";
+    const mime = IMAGE_MIMES.find((m) => targets.includes(m));
+    if (!mime) continue;
+    const raw = await run(...backend.image(mime));
+    if (raw?.length) {
+      const image = await prepare(raw, mime);
+      if (image) return image;
+    }
+  }
+  return undefined;
 }
 
-export function clipboardText(): Promise<string> {
-  return new Promise((done) => {
-    execFile("xclip", ["-selection", "clipboard", "-o"], { maxBuffer: 16 * 1024 * 1024 }, (err, out) =>
-      done(err ? "" : out),
-    );
-  });
+export async function clipboardText(): Promise<string> {
+  for (const backend of clipboardBackends()) {
+    const targets = (await run(...backend.targets))?.toString() ?? "";
+    const mime = TEXT_MIMES.find((m) => targets.includes(m));
+    if (!mime) continue; // e.g. the clipboard only holds an image (BMP from Windows/WSLg)
+    const [cmd, args] = backend.text(mime);
+    const text = await new Promise<string | undefined>((done) => {
+      execFile(cmd, args, { maxBuffer: 16 * 1024 * 1024 }, (err, out) => done(err ? undefined : out));
+    });
+    if (text !== undefined) return text;
+  }
+  return "";
 }
 
 async function prepare(raw: Buffer, mime: string): Promise<ImageAttachment | undefined> {
   let data = raw;
   let type = mime;
+  if (!API_MIMES.includes(type)) {
+    const png = await run("magick", ["-", "png:-"], data);
+    if (!png) return undefined;
+    data = png;
+    type = "image/png";
+  }
   // Big screenshots are re-encoded so they stay under the API's per-image limit.
   if (data.length > MAX_BYTES) {
     const jpeg = await run("magick", ["-", "-resize", "2000x2000>", "-quality", "85", "jpeg:-"], data);
