@@ -302,6 +302,8 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
       return { ...tab, thinking: true };
     case "message-start":
       return { ...tab, contextUsed: e.contextTokens, thinking: true };
+    case "context":
+      return { ...tab, contextUsed: e.tokens };
     case "text-start":
       return { ...tab, thinking: false, blocks: [...tab.blocks, { kind: "text", id: e.key, text: "", at: Date.now(), ...by }] };
     case "text-delta": {

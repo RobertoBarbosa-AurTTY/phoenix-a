@@ -66,6 +66,9 @@ function toolName(update: any): string {
   return update._meta?.["x.ai/tool"]?.name ?? update.title ?? "tool";
 }
 
+/** Reasoning levels `grok agent --reasoning-effort` accepts that Phoenix also has. */
+const GROK_EFFORTS = ["low", "medium", "high"];
+
 /** Grok Build as an ACP agent (`grok agent stdio`). */
 export const grokProvider: AcpProvider = {
   agent: "grok",
@@ -73,9 +76,11 @@ export const grokProvider: AcpProvider = {
   prefix: GROK_SESSION_PREFIX,
   // Images from image_gen/image_edit land in <session>/images; answers link them relative to it.
   sessionDir: (cwd, id) => join(homedir(), ".grok", "sessions", encodeURIComponent(cwd), id),
-  command(model) {
+  command(model, effort) {
     const args = ["agent"];
     if (model && model !== "grok") args.push("-m", model.replace(/^grok:/, ""));
+    // Without this Grok reasons at "high", which spends the weekly Plus limit fast.
+    if (effort && GROK_EFFORTS.includes(effort)) args.push("--reasoning-effort", effort);
     args.push("stdio");
     return { cmd: "grok", args };
   },

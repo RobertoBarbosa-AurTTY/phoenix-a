@@ -9,6 +9,14 @@ export interface MappedTool {
   input: Record<string, unknown>;
 }
 
+export interface AcpOptions {
+  cwd: string;
+  model?: string;
+  resume?: string;
+  /** Phoenix's effort setting (low | medium | high), for agents that take one. */
+  effort?: string;
+}
+
 /** What differs between ACP agents: how to start one, sign in, and read its tool calls. */
 export interface AcpProvider {
   agent: Agent;
@@ -18,7 +26,7 @@ export interface AcpProvider {
   prefix: string;
   /** Folder where the agent keeps a conversation's files (generated images…), if it has one. */
   sessionDir?(cwd: string, sessionId: string): string;
-  command(model?: string): { cmd: string; args: string[] };
+  command(model?: string, effort?: string): { cmd: string; args: string[] };
   /** ACP `authenticate` method to call after initialize; none when the agent signs in by itself. */
   authMethod?: string;
   loginHint: string;
@@ -77,7 +85,7 @@ export class AcpSession {
 
   constructor(
     readonly provider: AcpProvider,
-    readonly options: { cwd: string; model?: string; resume?: string },
+    readonly options: AcpOptions,
   ) {}
 
   get running(): boolean {
@@ -133,9 +141,9 @@ export class AcpSession {
   }
 
   private start(): void {
-    const { cwd, model } = this.options;
+    const { cwd, model, effort } = this.options;
     const name = this.provider.label.toLowerCase();
-    const { cmd, args } = this.provider.command(model);
+    const { cmd, args } = this.provider.command(model, effort);
     const proc = spawn(cmd, args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: process.env });
     this.proc = proc;
     this.stderr = "";
@@ -258,6 +266,8 @@ export class AcpSession {
     switch (u.sessionUpdate) {
       case "usage_update":
         if (typeof u.size === "number") this.contextWindow = u.size;
+        // The real context size lets the session roll (lib/roll.ts) on facts, not on an estimate.
+        if (typeof u.used === "number") this.emit({ type: "context", tokens: u.used });
         return;
       case "agent_thought_chunk":
         if (!this.thinking) this.emit({ type: "thinking" });

@@ -101,7 +101,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       const dsKey = isDeepseekModel(model) ? deepseekKey() : undefined;
       const sbKey = isFreeModel(model) ? sandbaseKey() : undefined;
       const session = acp
-        ? newAcpSession(acp, { cwd: target.cwd, model, resume: target.sessionId })
+        ? newAcpSession(acp, { cwd: target.cwd, model, resume: target.sessionId, effort: agent?.effort ?? app.effort })
         : new ClaudeSession({
             cwd: target.cwd,
             // A Grok or Copilot conversation id means nothing to Claude: it starts its own.
@@ -274,10 +274,11 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     const model = tabModel(tab, stateRef.current);
     const provider = acpProviderFor(model);
     if (!provider) return;
-    const temp = newAcpSession(provider, { cwd: tab.cwd, model, resume: undefined });
+    const temp = newAcpSession(provider, { cwd: tab.cwd, model, resume: undefined, effort: stateRef.current.effort });
     asideRun.current = { tabId: tab.id, session: temp };
     temp.subscribe((event) => {
-      if (event.type === "init") return;
+      // The throwaway session's size says nothing about the tab's real one.
+      if (event.type === "init" || event.type === "context") return;
       // A result must not replace the tab's real session id with the throwaway one.
       const shown = event.type === "result" ? { ...event, sessionId: "" } : event;
       onEvent(tab.id, temp, shown);

@@ -1,5 +1,5 @@
 import type { Agent } from "../state/types.js";
-import { AcpSession, type AcpProvider } from "./acp.js";
+import { AcpSession, type AcpOptions, type AcpProvider } from "./acp.js";
 import { copilotProvider, isCopilotModel } from "./copilot.js";
 import { grokProvider, isGrokModel } from "./grok.js";
 
@@ -17,7 +17,7 @@ export function sessionAgent(sessionId: string | undefined): Agent | undefined {
   return sessionId ? ACP_PROVIDERS.find((p) => sessionId.startsWith(p.prefix))?.agent : undefined;
 }
 
-export function newAcpSession(provider: AcpProvider, options: { cwd: string; model?: string; resume?: string }): AcpSession {
+export function newAcpSession(provider: AcpProvider, options: AcpOptions): AcpSession {
   return new AcpSession(provider, options);
 }
 
