@@ -293,8 +293,16 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   percentage is the share of prompt tokens the provider served from its cache.
 - **History pruning (`/economia`, on by default):** SandBase free has no prompt cache, so each turn
   resends the conversation. Tool outputs older than the last two turns become a one-line note when
-  they are longer than 2000 characters. Claude and paid DeepSeek skip that proxy, so their cache hit
-  stays intact.
+  they are longer than 2000 characters. Paid DeepSeek also goes through the local proxy, in
+  `auto` mode: usage/cost is tracked in real time (one JSON line per model call — tokens, cache
+  hit, USD — in `~/.local/state/phoenix-a/proxy.jsonl`), and pruning only starts after a call that
+  found the prompt cache cold (`cache_read_input_tokens` 0), so a warm cache is never broken.
+  Claude does not use the proxy.
+  - `GET /_proxy/cost` returns the running totals (calls, tokens, cache-hit %, USD, per model, last calls).
+  - `GET /_proxy/mode` reads and `POST /_proxy/mode` with `{"mode":"monitor"}`, `{"mode":"auto"}`
+    or `{"mode":"prune"}` switches pruning at runtime. In `auto` the reply also carries
+    `pruning`, whether the next prompt will be cut. The port is the local one Phoenix A gave to Claude
+    (`ANTHROPIC_BASE_URL`); the proxy only listens on 127.0.0.1.
 - **Free daily cap:** on SandBase free the status bar shows `free N/200` for the UTC day (resets at
   21:00 in Brasília). At 200 the next message is refused. A free agent stops after 8 tool rounds and
   cannot spawn a subagent.
@@ -480,7 +488,7 @@ src/
 │   ├── diff.ts           builds the diff shown for Edit/Write before they run
 │   └── edits.ts          edit-tool helpers: snapshots, undo, the editable field of a tool call
 ├── providers/            ACP backends: generic acp.ts, grok.ts, copilot.ts, registry index.ts
-├── proxy/                local proxy in front of SandBase; prunes old tool outputs
+├── proxy/                local proxy in front of SandBase and paid DeepSeek; prunes old tool outputs, tracks cost and cache hit
 ├── state/                app state and reducer
 ├── text/                 styled segments, wrapping, Markdown, highlighting, charts, tables
 ├── view/                 chat bubbles, inline code editor, logs panel, mascot, selection → rows

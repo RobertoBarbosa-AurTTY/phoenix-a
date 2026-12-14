@@ -9,6 +9,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { configDir } from "../lib/system.js";
+import { proxyLogFile, startProxy } from "../proxy/server.js";
 
 const BASE_URL = "https://api.deepseek.com/anthropic";
 /** API id for `/deepclaude flash`. */
@@ -64,12 +65,34 @@ export function saveDeepseekKey(key: string): void {
   chmodSync(path, 0o600);
 }
 
-/** Environment for `claude` so every request (subagents and small background calls too) goes to DeepSeek. */
+/**
+ * Environment for `claude` so every request (subagents and small background calls too) goes to DeepSeek.
+ * Goes through the local proxy for real-time cost tracking and cache-hit logging. Pruning starts in
+ * `auto`: it only kicks in once the prompt cache is cold, so a warm cache is never broken. Can be
+ * switched at runtime with POST /_proxy/mode.
+ */
 export function deepseekEnv(model: string, key: string): NodeJS.ProcessEnv {
   const name = deepseekModel(model);
+  const proxy = startProxy({
+    target: BASE_URL,
+    prune: "auto",
+    cost: (used, u, at) =>
+      deepseekCost(
+        {
+          [used]: {
+            inputTokens: u.input_tokens,
+            outputTokens: u.output_tokens,
+            cacheReadInputTokens: u.cache_read_input_tokens,
+            cacheCreationInputTokens: u.cache_creation_input_tokens,
+          },
+        },
+        at,
+      ),
+    log: proxyLogFile(),
+  });
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    ANTHROPIC_BASE_URL: BASE_URL,
+    ANTHROPIC_BASE_URL: proxy.url,
     ANTHROPIC_AUTH_TOKEN: key,
     ANTHROPIC_MODEL: name,
     ANTHROPIC_DEFAULT_OPUS_MODEL: name,
