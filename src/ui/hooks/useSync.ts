@@ -73,7 +73,7 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
       if (r.free) applySyncedFree(r.free.day, r.free.mine, r.free.others);
       if (r.pulled.orquestracao) d.flows.reloadFlows();
       if (r.pulled.tickets) d.tickets.reloadTickets();
-      const pulled = r.pulled.agentes + r.pulled.orquestracao + r.pulled.tickets;
+      const pulled = r.pulled.agentes + r.pulled.orquestracao + r.pulled.tickets + (r.secrets?.pulled ?? 0);
       const peer = engine().info().peer?.machine;
       if (settings.length || pulled) {
         const what = [
@@ -81,8 +81,12 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
           r.pulled.agentes ? `${r.pulled.agentes} agente(s)` : "",
           r.pulled.orquestracao ? `${r.pulled.orquestracao} orquestração(ões)` : "",
           r.pulled.tickets ? `${r.pulled.tickets} ticket(s)` : "",
+          r.secrets?.pulled ? `${r.secrets.pulled} chave(s) de API` : "",
         ].filter(Boolean);
         notice(`⟳ veio${peer ? ` de ${peer}` : ""}: ${what.join(", ")}`);
+      }
+      if (r.secrets?.failed.length) {
+        notice(`⟳ não consegui abrir ${r.secrets.failed.join(", ")} do banco: use o mesmo neon.url dos outros computadores`, "error");
       }
       for (const c of r.conflicts) notice(`⟳ conflito: as duas versões foram mantidas; a outra está em ${c}`, "error");
       if (manual) notice(statusText(r.pushed));

@@ -193,13 +193,17 @@ Add it to `Block` in `state/types.ts`, create or update it in `state/reducer.ts`
 
 `lib/sync.ts` + `ui/hooks/useSync.ts`. Optional: on only when `~/.config/phoenix-a/neon.url` holds a
 Neon Postgres connection string. Tables `settings` (key → JSON text), `files` (path, content, hash,
-tombstone), `tickets` (uid, id, project, status, note content, machine) and `machines`, created on
-first use.
+tombstone), `tickets` (uid, id, project, status, note content, machine), `secrets` and `machines`,
+created on first use.
 
 - Synced: `SYNCED_SETTINGS` (theme, default model, effort, details, agent, filter, tickets), the
   `.md` files of the global `agentes/` and `orquestracao/`, and the `tickets` table (the local
   ticket notes are its offline copy; open/status changes are also pushed right away). Tabs,
-  sidebar, caches, API keys and conversations stay local.
+  sidebar, caches and conversations stay local.
+- API key files (`lib/secrets.ts`: deepseek, sandbase, sandbase-b, bai) go to `secrets` encrypted
+  with AES-256-GCM, key derived (scrypt) from the neon.url text: a database copy alone does not
+  reveal them, and every computer must use the same neon.url. A key missing here is pulled, never
+  deleted elsewhere; both changed → newer wins. Pulled files get mode 600.
 - Merge is three-way against the last sync's state (`~/.local/state/phoenix-a/sync.json`): one side
   changed → it wins; both → newer wins, and for agents/flows the loser is kept as
   `<name> (conflito <machine>).md`. Tickets use `uid` as the key; two machines that took the same

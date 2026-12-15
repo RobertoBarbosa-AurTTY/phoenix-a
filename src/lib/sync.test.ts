@@ -4,7 +4,7 @@
  * the network, the real config or the desktop trash.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SyncEngine, type SyncedSettings } from "./sync.js";
@@ -24,7 +24,7 @@ function clock(start = Date.parse("2026-12-13T10:00:00Z")) {
   return { now: () => new Date(t), tick: (ms = 60_000) => (t += ms), get t() { return t; } };
 }
 
-function machine(name: string, store: ReturnType<typeof memoryStore>, time: ReturnType<typeof clock>) {
+function machine(name: string, store: ReturnType<typeof memoryStore>, time: ReturnType<typeof clock>, neonUrl = "postgres://teste") {
   const dir = mkdtempSync(join(tmpdir(), `phx-sync-${name}-`));
   temps.push(dir);
   const roots = { agentes: join(dir, "agentes"), orquestracao: join(dir, "orquestracao"), tickets: join(dir, "tickets") };
@@ -39,6 +39,7 @@ function machine(name: string, store: ReturnType<typeof memoryStore>, time: Retu
     store: () => store,
     now: time.now,
     remove: (f) => unlinkSync(f),
+    secrets: { dir: join(dir, "config"), passphrase: () => neonUrl },
   });
   engine.setMachineName(name);
   let settings: SyncedSettings = {};
@@ -338,5 +339,61 @@ describe("free quota", () => {
     expect((await a.sync()).free).toEqual({ day: "2026-12-13", mine: 3, others: 2 });
     for (let i = 0; i < 5; i++) noteFreeRequest(time.now(), a.freeFile);
     expect((await a.sync()).free).toEqual({ day: "2026-12-13", mine: 8, others: 2 });
+  });
+});
+
+describe("secrets", () => {
+  const keyFile = (m: ReturnType<typeof machine>, name: string) => join(m.roots.agentes, "..", "config", name);
+  const writeKey = (m: ReturnType<typeof machine>, name: string, text: string, time: ReturnType<typeof clock>) => {
+    mkdirSync(join(m.roots.agentes, "..", "config"), { recursive: true });
+    writeFileSync(keyFile(m, name), text);
+    utimesSync(keyFile(m, name), time.now(), time.now());
+  };
+
+  test("a key set on one computer arrives on the other, encrypted in the database, mode 600", async () => {
+    const store = memoryStore();
+    const time = clock();
+    const a = machine("casa", store, time);
+    const b = machine("trabalho", store, time);
+    writeKey(a, "deepseek.key", "sk-segredo-a\n", time);
+    writeKey(a, "sandbase-b.key", "sk-segredo-b\n", time);
+    await a.sync();
+    expect([...store.secrets.values()].some((x) => x.cipher.includes("segredo"))).toBe(false);
+    const r = await b.sync();
+    expect(r.secrets).toEqual({ pulled: 2, failed: [] });
+    expect(readFileSync(keyFile(b, "deepseek.key"), "utf8")).toBe("sk-segredo-a\n");
+    expect(statSync(keyFile(b, "sandbase-b.key")).mode & 0o777).toBe(0o600);
+  });
+
+  test("a key changed later wins; a deleted key comes back instead of being deleted elsewhere", async () => {
+    const store = memoryStore();
+    const time = clock();
+    const a = machine("casa", store, time);
+    const b = machine("trabalho", store, time);
+    writeKey(a, "sandbase.key", "sk-velha\n", time);
+    await a.sync();
+    await b.sync();
+    time.tick();
+    writeKey(b, "sandbase.key", "sk-nova\n", time);
+    await b.sync();
+    await a.sync();
+    expect(readFileSync(keyFile(a, "sandbase.key"), "utf8")).toBe("sk-nova\n");
+    unlinkSync(keyFile(a, "sandbase.key"));
+    await a.sync();
+    await b.sync();
+    expect(readFileSync(keyFile(a, "sandbase.key"), "utf8")).toBe("sk-nova\n");
+    expect(readFileSync(keyFile(b, "sandbase.key"), "utf8")).toBe("sk-nova\n");
+  });
+
+  test("another neon.url cannot decrypt: reports it and writes nothing", async () => {
+    const store = memoryStore();
+    const time = clock();
+    const a = machine("casa", store, time);
+    const c = machine("outro", store, time, "postgres://outra-url");
+    writeKey(a, "deepseek.key", "sk-segredo\n", time);
+    await a.sync();
+    const r = await c.sync();
+    expect(r.secrets).toEqual({ pulled: 0, failed: ["deepseek.key"] });
+    expect(existsSync(keyFile(c, "deepseek.key"))).toBe(false);
   });
 });

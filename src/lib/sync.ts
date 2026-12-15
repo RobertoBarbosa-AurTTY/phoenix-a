@@ -21,12 +21,13 @@
  */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { globalAgentsDir } from "./agents.js";
 import { globalFlowsDir } from "./flows.js";
 import { freeQuotaFile, freeUsedLocal, utcDay } from "./freeQuota.js";
+import { SECRET_FILES, decryptSecret, encryptSecret, secretHash, secretKey } from "./secrets.js";
 import { type RemoteFile, type RemoteTicket, type SyncStore, type UsageRow, pgStore } from "./syncStore.js";
 import { configDir } from "./system.js";
 import {
@@ -76,6 +77,8 @@ interface SyncState {
   settings: Partial<Record<SyncedKey, SettingState>>;
   /** Lines of the usage file already uploaded. */
   usageSent?: number;
+  /** API key file → HMAC of its text at the last sync. */
+  secrets?: Record<string, string>;
 }
 
 export interface SyncEnv {
@@ -90,6 +93,8 @@ export interface SyncEnv {
   now?: () => Date;
   /** How a file deleted elsewhere is removed here (default: the desktop trash). */
   remove?: (file: string) => void;
+  /** API key files (lib/secrets.ts): their folder, and the text the encryption key comes from. */
+  secrets?: { dir: string; passphrase: () => string };
 }
 
 export interface SyncResult {
@@ -102,6 +107,8 @@ export interface SyncResult {
   conflicts: string[];
   /** The free daily cap seen in the database: this machine's row, and the other machines' sum. */
   free?: { day: string; mine: number; others: number };
+  /** API key files written here, and those that could not be decrypted (another neon.url). */
+  secrets?: { pulled: number; failed: string[] };
 }
 
 const json = (v: unknown) => JSON.stringify(v ?? null);
@@ -429,6 +436,11 @@ export class SyncEngine {
 
     result.pushed += await this.pushUsage(db);
     result.free = await this.syncFree(db, me);
+    if (this.env.secrets) {
+      const sec = await this.syncSecrets(db, me, this.env.secrets);
+      result.pushed += sec.pushed;
+      result.secrets = { pulled: sec.pulled, failed: sec.failed };
+    }
     const tickets = await this.syncTickets(db, me);
     result.pushed += tickets.pushed;
     result.pulled.tickets += tickets.pulled;
@@ -437,6 +449,50 @@ export class SyncEngine {
     if (peer) s.peer = { machine: peer.machine, at: peer.at.toISOString() };
     this.saveState();
     return result;
+  }
+
+  /**
+   * API key files ↔ secrets table, encrypted. A file missing on one side is copied from the
+   * other (a deletion never travels: losing a key is worse than keeping one); when both
+   * changed since the last sync, the newer wins. Written here with mode 600.
+   */
+  private async syncSecrets(db: SyncStore, me: string, cfg: NonNullable<SyncEnv["secrets"]>) {
+    const key = secretKey(cfg.passphrase());
+    const base = (this.loadState().secrets ??= {});
+    const remote = new Map((await db.getSecrets()).map((r) => [r.name, r]));
+    let pushed = 0;
+    let pulled = 0;
+    const failed: string[] = [];
+    for (const name of SECRET_FILES) {
+      const file = join(cfg.dir, name);
+      const text = existsSync(file) ? readFileSync(file, "utf8") : undefined;
+      const L = text?.trim() ? secretHash(key, text) : undefined;
+      const r = remote.get(name);
+      if (L === r?.hash) {
+        if (L) base[name] = L;
+        continue;
+      }
+      const pull = !L || (r && (L === base[name] || (r.hash !== base[name] && r.updated_at > statSync(file).mtime)));
+      if (pull && r) {
+        let clear: string;
+        try {
+          clear = decryptSecret(key, r.cipher);
+        } catch {
+          failed.push(name);
+          continue;
+        }
+        mkdirSync(cfg.dir, { recursive: true });
+        writeFileSync(file, clear, { mode: 0o600 });
+        chmodSync(file, 0o600);
+        base[name] = r.hash;
+        pulled++;
+      } else if (L) {
+        await db.putSecret({ name, cipher: encryptSecret(key, text!), hash: L, updated_at: statSync(file).mtime, machine: me });
+        base[name] = L;
+        pushed++;
+      }
+    }
+    return { pushed, pulled, failed };
   }
 
   /**
@@ -603,6 +659,7 @@ export function defaultEngine(): SyncEngine {
     stateFile: defaultStateFile,
     usageFile,
     store: () => pgStore(readFileSync(neonUrlFile, "utf8").trim()),
+    secrets: { dir: configDir, passphrase: () => readFileSync(neonUrlFile, "utf8").trim() },
   }));
 }
 

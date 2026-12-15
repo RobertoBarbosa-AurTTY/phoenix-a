@@ -67,6 +67,17 @@ export interface RemoteFreeUsage {
   updated_at: Date;
 }
 
+/** An API key file (deepseek.key, …), encrypted on this side: the database never sees it in clear. */
+export interface RemoteSecret {
+  name: string;
+  /** base64 iv.tag.data, AES-256-GCM. */
+  cipher: string;
+  /** HMAC of the clear text: tells who changed what without decrypting. */
+  hash: string;
+  updated_at: Date;
+  machine: string;
+}
+
 export interface SyncStore {
   ensure(): Promise<void>;
   getSettings(): Promise<RemoteSetting[]>;
@@ -76,6 +87,8 @@ export interface SyncStore {
   putFile(f: RemoteFile, expected: string | null | undefined): Promise<boolean>;
   getTickets(): Promise<RemoteTicket[]>;
   putTicket(t: RemoteTicket): Promise<void>;
+  getSecrets(): Promise<RemoteSecret[]>;
+  putSecret(s: RemoteSecret): Promise<void>;
   touchMachine(name: string): Promise<void>;
   putUsage(rows: UsageRow[]): Promise<void>;
   getUsage(since: Date): Promise<UsageRow[]>;
@@ -113,6 +126,8 @@ export function pgStore(url: string): SyncStore {
       await sql`create table if not exists free_usage (
         day text not null, machine text not null, used integer not null, updated_at timestamptz not null,
         primary key (day, machine))`;
+      await sql`create table if not exists secrets (
+        name text primary key, cipher text not null, hash text not null, updated_at timestamptz not null, machine text not null)`;
       ready = true;
     },
     async getSettings() {
@@ -145,6 +160,14 @@ export function pgStore(url: string): SyncStore {
           scope = excluded.scope, result = excluded.result, created = excluded.created, updated = excluded.updated,
           delivered = excluded.delivered, minutes = excluded.minutes, content = excluded.content,
           machine = excluded.machine, updated_at = excluded.updated_at`;
+    },
+    async getSecrets() {
+      const rows = (await sql`select name, cipher, hash, updated_at, machine from secrets`) as RemoteSecret[];
+      return rows.map((r) => ({ ...r, updated_at: new Date(r.updated_at) }));
+    },
+    async putSecret(x) {
+      await sql`insert into secrets (name, cipher, hash, updated_at, machine) values (${x.name}, ${x.cipher}, ${x.hash}, ${x.updated_at}, ${x.machine})
+        on conflict (name) do update set cipher = excluded.cipher, hash = excluded.hash, updated_at = excluded.updated_at, machine = excluded.machine`;
     },
     async touchMachine(name) {
       await sql`insert into machines (name, last_sync) values (${name}, now())
@@ -181,18 +204,21 @@ export function memoryStore(): SyncStore & {
   tickets: Map<string, RemoteTicket>;
   usage: Map<string, UsageRow>;
   free: Map<string, RemoteFreeUsage>;
+  secrets: Map<string, RemoteSecret>;
 } {
   const files = new Map<string, RemoteFile>();
   const settings = new Map<string, RemoteSetting>();
   const tickets = new Map<string, RemoteTicket>();
   const usage = new Map<string, UsageRow>();
   const free = new Map<string, RemoteFreeUsage>();
+  const secrets = new Map<string, RemoteSecret>();
   return {
     files,
     settings,
     tickets,
     usage,
     free,
+    secrets,
     async ensure() {},
     async getSettings() {
       return [...settings.values()].map((s) => ({ ...s }));
@@ -214,6 +240,12 @@ export function memoryStore(): SyncStore & {
     },
     async putTicket(t) {
       tickets.set(t.uid, { ...t });
+    },
+    async getSecrets() {
+      return [...secrets.values()].map((x) => ({ ...x }));
+    },
+    async putSecret(x) {
+      secrets.set(x.name, { ...x });
     },
     async touchMachine() {},
     async putUsage(rows) {
