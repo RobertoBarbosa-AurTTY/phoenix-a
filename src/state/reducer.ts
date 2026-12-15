@@ -1,9 +1,8 @@
 import { basename, isAbsolute, relative } from "node:path";
 import type { PlanLimits, SessionEvent } from "../claude/session.js";
 import { withoutAsides } from "../lib/aside.js";
-import type { AppState, Block, FlowBlock, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
+import type { Agent, AppState, Block, FlowBlock, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
-import { sessionAgent } from "../providers/index.js";
 import { isDeepseekModel } from "../providers/deepseek.js";
 
 export type Action =
@@ -65,7 +64,7 @@ export interface SessionExtra {
 let counter = 0;
 const nextId = () => `b${++counter}`;
 
-/** A tab in `cwd`; `model` is the tab's own model (each tab keeps its own: Claude, Grok, Copilot…). */
+/** A tab in `cwd`; `model` is the tab's own model (each tab keeps its own: Claude, DeepSeek…). */
 export function newTab(cwd: string, model?: string): Tab {
   return {
     id: `tab${++counter}`,
@@ -133,7 +132,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "set-commands":
       return { ...state, commands: action.commands };
     case "set-limits":
-      return action.limits.source === "grok" ? { ...state, grokLimits: action.limits } : { ...state, limits: action.limits };
+      return { ...state, limits: action.limits };
     case "set-saved":
       return { ...state, saved: action.saved };
     case "set-deepseek-balance":
@@ -287,7 +286,7 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
   // Blocks remember who answered, so the bubble names the right agent even after a model switch.
   // DeepSeek runs inside Claude Code, so only the model the session reported tells it apart.
   // (the free model reports SandBase's name, "deepseek/…").
-  const agent = sessionAgent(tab.sessionId) ?? (isDeepseekModel(tab.model) || tab.model?.startsWith("deepseek/") ? "deepseek" : undefined);
+  const agent: Agent | undefined = isDeepseekModel(tab.model) || tab.model?.startsWith("deepseek/") ? "deepseek" : undefined;
   const by = agent ? { agent } : {};
   switch (e.type) {
     case "init":
@@ -302,8 +301,6 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
       return { ...tab, thinking: true };
     case "message-start":
       return { ...tab, contextUsed: e.contextTokens, thinking: true };
-    case "context":
-      return { ...tab, contextUsed: e.tokens };
     case "text-start":
       return { ...tab, thinking: false, blocks: [...tab.blocks, { kind: "text", id: e.key, text: "", at: Date.now(), ...by }] };
     case "text-delta": {

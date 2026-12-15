@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { loadAgents } from "../../lib/agents.js";
 import { loadFlows } from "../../lib/flows.js";
+import { pushTicketFile } from "../../lib/sync.js";
 import { tildePath } from "../../lib/system.js";
 import type { FileEditorBack, FileEditorOverlay } from "../app/types.js";
 import { I } from "../icons.js";
@@ -55,6 +56,7 @@ export function useFileEditor(core: AppCore, view: ViewState, deps: { sessions: 
       return view.setOverlay({ kind: "flows", index: Math.max(0, loadFlows(tab.cwd).findIndex((f) => f.path === o.path)) });
     }
     if (o.back === "tickets") {
+      void pushTicketFile(o.path).catch(() => {});
       tickets.reloadTickets();
       notice(`${I.save} ${basename(o.path)} salvo`);
       return tickets.openTickets();

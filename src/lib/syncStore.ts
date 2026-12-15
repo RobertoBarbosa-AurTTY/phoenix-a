@@ -34,10 +34,37 @@ export interface UsageRow {
   tokens_in: number;
   tokens_out: number;
   cache_read: number;
-  /** null when the backend bills by plan (Claude, Grok, Copilot) and gives no price. */
+  /** null when the backend bills by plan (Claude) and gives no price. */
   cost_usd: number | null;
   duration_ms: number;
   ok: boolean;
+}
+
+/** A demand ticket row in the tickets table; uid is the stable key, id is only what the user sees. */
+export interface RemoteTicket {
+  uid: string;
+  id: number;
+  project: string;
+  title: string;
+  status: string;
+  scope: string;
+  result: string;
+  created: string;
+  updated: string;
+  delivered: string | null;
+  minutes: number | null;
+  /** The note as written, so pulling keeps any prose the fields above do not capture. */
+  content: string;
+  machine: string;
+  updated_at: Date;
+}
+
+/** One model request counted against the free daily cap: per UTC day and machine. */
+export interface RemoteFreeUsage {
+  day: string;
+  machine: string;
+  used: number;
+  updated_at: Date;
 }
 
 export interface SyncStore {
@@ -47,9 +74,14 @@ export interface SyncStore {
   getFiles(): Promise<RemoteFile[]>;
   /** Writes only if the row still has hash `expected` (undefined/null = no row or a tombstone). */
   putFile(f: RemoteFile, expected: string | null | undefined): Promise<boolean>;
+  getTickets(): Promise<RemoteTicket[]>;
+  putTicket(t: RemoteTicket): Promise<void>;
   touchMachine(name: string): Promise<void>;
   putUsage(rows: UsageRow[]): Promise<void>;
   getUsage(since: Date): Promise<UsageRow[]>;
+  getFreeUsage(day: string): Promise<RemoteFreeUsage[]>;
+  /** Raises the count for (day, machine); never lowers it, so a stale machine cannot undo another's. */
+  addFreeUsage(day: string, machine: string, used: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -68,11 +100,19 @@ export function pgStore(url: string): SyncStore {
         path text primary key, content text, hash text, updated_at timestamptz not null,
         deleted boolean not null default false, machine text not null)`;
       await sql`create table if not exists machines (name text primary key, last_sync timestamptz)`;
+      await sql`create table if not exists tickets (
+        uid text primary key, id integer not null, project text not null, title text not null,
+        status text not null, scope text not null, result text not null, created text not null,
+        updated text not null, delivered text, minutes integer, content text not null,
+        machine text not null, updated_at timestamptz not null)`;
       await sql`create table if not exists usage (
         id text primary key, at timestamptz not null, machine text not null, project text not null,
         model text not null, provider text not null, tokens_in integer not null, tokens_out integer not null,
         cache_read integer not null, cost_usd double precision, duration_ms integer not null, ok boolean not null)`;
       await sql`create index if not exists usage_at on usage (at)`;
+      await sql`create table if not exists free_usage (
+        day text not null, machine text not null, used integer not null, updated_at timestamptz not null,
+        primary key (day, machine))`;
       ready = true;
     },
     async getSettings() {
@@ -94,6 +134,18 @@ export function pgStore(url: string): SyncStore {
         returning path`;
       return rows.length > 0;
     },
+    async getTickets() {
+      const rows = (await sql`select uid, id, project, title, status, scope, result, created, updated, delivered, minutes, content, machine, updated_at from tickets`) as RemoteTicket[];
+      return rows.map((r) => ({ ...r, updated_at: new Date(r.updated_at) }));
+    },
+    async putTicket(t) {
+      await sql`insert into tickets (uid, id, project, title, status, scope, result, created, updated, delivered, minutes, content, machine, updated_at)
+        values (${t.uid}, ${t.id}, ${t.project}, ${t.title}, ${t.status}, ${t.scope}, ${t.result}, ${t.created}, ${t.updated}, ${t.delivered}, ${t.minutes}, ${t.content}, ${t.machine}, ${t.updated_at})
+        on conflict (uid) do update set id = excluded.id, project = excluded.project, title = excluded.title, status = excluded.status,
+          scope = excluded.scope, result = excluded.result, created = excluded.created, updated = excluded.updated,
+          delivered = excluded.delivered, minutes = excluded.minutes, content = excluded.content,
+          machine = excluded.machine, updated_at = excluded.updated_at`;
+    },
     async touchMachine(name) {
       await sql`insert into machines (name, last_sync) values (${name}, now())
         on conflict (name) do update set last_sync = excluded.last_sync`;
@@ -107,6 +159,15 @@ export function pgStore(url: string): SyncStore {
       const rows = await sql`select * from usage where at >= ${since} order by at`;
       return rows.map((r: UsageRow & { at: Date | string }) => ({ ...r, at: new Date(r.at).toISOString() }));
     },
+    async getFreeUsage(day) {
+      const rows = (await sql`select day, machine, used, updated_at from free_usage where day = ${day}`) as RemoteFreeUsage[];
+      return rows.map((r) => ({ ...r, updated_at: new Date(r.updated_at) }));
+    },
+    async addFreeUsage(day, machine, used) {
+      await sql`insert into free_usage (day, machine, used, updated_at) values (${day}, ${machine}, ${used}, now())
+        on conflict (day, machine) do update set used = greatest(free_usage.used, excluded.used), updated_at = now()
+        where free_usage.used < excluded.used`;
+    },
     async close() {
       await sql.close().catch(() => {});
     },
@@ -114,14 +175,24 @@ export function pgStore(url: string): SyncStore {
 }
 
 /** Same rules as pgStore, kept in memory (tests; two "machines" can share one). */
-export function memoryStore(): SyncStore & { files: Map<string, RemoteFile>; settings: Map<string, RemoteSetting>; usage: Map<string, UsageRow> } {
+export function memoryStore(): SyncStore & {
+  files: Map<string, RemoteFile>;
+  settings: Map<string, RemoteSetting>;
+  tickets: Map<string, RemoteTicket>;
+  usage: Map<string, UsageRow>;
+  free: Map<string, RemoteFreeUsage>;
+} {
   const files = new Map<string, RemoteFile>();
   const settings = new Map<string, RemoteSetting>();
+  const tickets = new Map<string, RemoteTicket>();
   const usage = new Map<string, UsageRow>();
+  const free = new Map<string, RemoteFreeUsage>();
   return {
     files,
     settings,
+    tickets,
     usage,
+    free,
     async ensure() {},
     async getSettings() {
       return [...settings.values()].map((s) => ({ ...s }));
@@ -138,12 +209,27 @@ export function memoryStore(): SyncStore & { files: Map<string, RemoteFile>; set
       files.set(f.path, { ...f });
       return true;
     },
+    async getTickets() {
+      return [...tickets.values()].map((t) => ({ ...t }));
+    },
+    async putTicket(t) {
+      tickets.set(t.uid, { ...t });
+    },
     async touchMachine() {},
     async putUsage(rows) {
       for (const r of rows) if (!usage.has(r.id)) usage.set(r.id, { ...r });
     },
     async getUsage(since) {
       return [...usage.values()].filter((r) => new Date(r.at) >= since).sort((a, b) => a.at.localeCompare(b.at));
+    },
+    async getFreeUsage(day) {
+      return [...free.values()].filter((r) => r.day === day).map((r) => ({ ...r }));
+    },
+    async addFreeUsage(day, machine, used) {
+      const key = `${day}\u0000${machine}`;
+      const cur = free.get(key);
+      if (cur && cur.used >= used) return;
+      free.set(key, { day, machine, used, updated_at: new Date() });
     },
     async close() {},
   };

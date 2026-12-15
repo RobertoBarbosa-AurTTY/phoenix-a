@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FREE_TOOL_ROUNDS, type ToolBudget, freeQuota, noteFreeRequest, observeTool, utcDay } from "./freeQuota.js";
+import { adoptFreeUsed, applySyncedFree, freeQuota, freeUsedLocal, noteFreeRequest, setRemoteFreeUsage, utcDay } from "./freeQuota.js";
 
 const dir = mkdtempSync(join(tmpdir(), "free-quota-"));
 const file = join(dir, "free-quota.json");
@@ -21,18 +21,28 @@ describe("free quota", () => {
   });
 });
 
-describe("observeTool", () => {
-  test("parallel tools in one message are one round, and the 8th round stops", () => {
-    let b: ToolBudget = { rounds: 0, stopped: false };
-    b = observeTool(b, "m1");
-    b = observeTool(b, "m1");
-    expect(b).toEqual({ rounds: 1, stopped: false, messageId: "m1" });
-    for (let i = 2; i < FREE_TOOL_ROUNDS; i++) b = observeTool(b, `m${i}`);
-    expect(b.stopped).toBe(false);
-    expect(b.rounds).toBe(FREE_TOOL_ROUNDS - 1);
-    b = observeTool(b, "m8");
-    expect(b.rounds).toBe(FREE_TOOL_ROUNDS);
-    expect(b.stopped).toBe(true);
-    expect(observeTool(b, "m9")).toBe(b);
+describe("sync", () => {
+  const day = new Date("2026-12-13T10:00:00Z");
+  const mine = join(mkdtempSync(join(tmpdir(), "free-quota-sync-")), "free-quota.json");
+
+  test("the other machines' count adds to the total, and only the local count is uploaded", () => {
+    noteFreeRequest(day, mine);
+    noteFreeRequest(day, mine);
+    setRemoteFreeUsage(utcDay(day), 5);
+    expect(freeQuota(day, mine)).toMatchObject({ used: 2, others: 5, total: 7 });
+    expect(freeUsedLocal(day, mine)).toMatchObject({ used: 2, total: 2 });
+  });
+
+  test("a larger local row from the database is adopted, a smaller one is ignored", () => {
+    adoptFreeUsed(40, day, mine);
+    expect(freeQuota(day, mine).used).toBe(40);
+    adoptFreeUsed(3, day, mine);
+    expect(freeQuota(day, mine).used).toBe(40);
+  });
+
+  test("a sync for another day does not touch today's count", () => {
+    const before = freeQuota(day, mine);
+    applySyncedFree("2026-12-12", 99, 99, day, mine);
+    expect(freeQuota(day, mine)).toEqual(before);
   });
 });

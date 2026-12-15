@@ -9,6 +9,8 @@ export interface SidebarView {
   cursor: number;
   /** Pending demand tickets of this project; undefined when tickets are off. */
   tickets?: Ticket[];
+  /** Finished and cancelled tickets, newest first; undefined when tickets are off. */
+  history?: Ticket[];
 }
 
 export const MINI_WIDTH = 6;
@@ -102,6 +104,24 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
     { segs: [bar, ...fit([{ text: "  " + meta, fg: t.dim, bg }], inner, bg)], bg, action: "conv:0" },
     blankRow(),
   ];
+
+  // The ticket history sits right under "nova conversa": done work is reference, not work to do.
+  if (view.history?.length) {
+    top.push(sep(), blankRow(), { ...title("HISTÓRICO", String(view.history.length)), action: "tickets:all" });
+    for (const x of view.history.slice(0, 4)) {
+      const done = x.status === "finalizado";
+      top.push({
+        ...pad([
+          { text: `  ${done ? I.done : I.close} `, fg: done ? t.green : t.dim },
+          { text: `#${x.id} `, fg: t.dim },
+          { text: x.title, fg: t.dim },
+        ]),
+        action: `ticketopen:${x.id}`,
+      });
+    }
+    if (view.history.length > 4) top.push({ ...pad([{ text: `  … +${view.history.length - 4}`, fg: t.dim }]), action: "tickets:all" });
+    top.push(blankRow());
+  }
 
   const rows = [...top];
   while (rows.length < height - lower.length) rows.push(blankRow());

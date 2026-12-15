@@ -11,47 +11,6 @@ const FEET = ["  ▘▘ ▝▝  ", "  ▝▘ ▝▘  "] as const;
 
 export const MASCOT_WIDTH = 10;
 
-/**
- * Grok's logo on the welcome screen, traced from the official mark (a ring cut
- * by a slash) into quadrant blocks, with its thin strokes thickened so they
- * survive at this size.
- */
-const GROK = [
-  "                    ▗▞",
-  "       ▗▄▄▄▄▄▄▄   ▗▟▀ ",
-  "     ▄████▛▀▜█▛▀▗▟█▛  ",
-  "   ▗███▀      ▗▟███▌  ",
-  "   ███      ▗▟█▀▀██▌  ",
-  "   ██▌    ▗▟▛▘   ███  ",
-  "   ██▙  ▗▞▀     ▗██▌  ",
-  "   ▐██▙        ▄██▛   ",
-  "   ▟█▀▗▄▟▙▄▄▄▟███▀    ",
-  " ▗▞▀   ▀▀▜███▀▀▘      ",
-  "▞▘                    ",
-] as const;
-
-/** The Grok logo, static (the trailing blank row keeps the same height as the animated marks). */
-export function grokLines(_tick?: number): string[] {
-  return [...GROK, ""];
-}
-
-/** Copilot's mark on the welcome screen: the goggled helmet, in quadrant blocks. */
-const COPILOT = [
-  "   ▗▄▄▄▄▄▄▄▄▄▄▄▖   ",
-  "  ▐█▀▀▀▀▜█▛▀▀▀▀█▌  ",
-  "  ▐█▄▄▄▄▟█▙▄▄▄▄█▌  ",
-  " ▟██▀▀▀▀▀▀▀▀▀▀▀██▙ ",
-  " ███   ▐▌  ▐▌  ███ ",
-  " ▜██▄▄▄▄▄▄▄▄▄▄▄██▛ ",
-  "   ▀▀▀▀▀▀▀▀▀▀▀▀▀   ",
-] as const;
-
-/** The Copilot mark, breathing like the mascot. */
-export function copilotLines(tick: number): string[] {
-  const k = ((tick % 40) + 40) % 40;
-  return k % 8 >= 4 ? ["", ...COPILOT] : [...COPILOT, ""];
-}
-
 export function mascotLines(tick: number): string[] {
   const k = ((tick % 40) + 40) % 40;
   const blink = k === 12 || k === 13 || k === 26;

@@ -51,8 +51,7 @@ keyboard: ⏎ on a selected chat row runs its action.
 half-blocks: each cell is two pixels, one as the foreground and one as the background. Pasted
 screenshots get their preview in `lib/image.ts`. Images the agent shows with `![alt](path)` are
 handled in `lib/imagePreview.ts`:
-- the path is looked up in the tab's cwd and in the agent's session folder
-  (`AcpProvider.sessionDir`, where Grok saves what `image_gen` makes);
+- the path is looked up in the tab's cwd;
 - the preview is built in the background and cached, and the chat redraws when it is ready;
 - `img:<path>` opens the file in a desktop viewer (viewnior or feh first, xdg-open last).
 
@@ -97,9 +96,9 @@ useAppCore ─ useViewState ─ useSessions ─ useFlows ─ useTickets ─ useA
 |---|---|
 | `useAppCore` | reducer state, active tab, theme, `findTab`, `notice` (one-line system message) |
 | `useViewState` | UI-only state (see above), the animation frame, window focus |
-| `useSessions` | one backend per tab (Claude Code or ACP), `send` (LGPD filter, queued context, images), message queue, permission answers, session events → actions, desktop notifications |
+| `useSessions` | one Claude Code session per tab, `send` (LGPD filter, queued context, images), message queue, permission answers, session events → actions, desktop notifications |
 | `useFlows` | orchestration: trigger cards, running steps (`$` here, text by Claude), waiting for turns |
-| `useTickets` | ticket list for the project, status changes (tells Claude, fires flows) |
+| `useTickets` | pending tickets and history for the project, status changes (tells Claude, fires flows, pushes to the database) |
 | `useAgents` | agent list, picker, switching agent |
 | `useFileEditor` | the .md editor overlay shared by agents, tickets and flows |
 | `useLogsPanel` | log stream (docker or command), error selection, "investigate" |
@@ -143,9 +142,6 @@ stale information.
 
 - `claude/session.ts`: `claude -p` with stream-json in both directions. Permission requests
   arrive as `control_request can_use_tool` and are answered with `control_response`.
-- `providers/acp.ts`: a generic Agent Client Protocol session. `grok.ts` and `copilot.ts` are
-  thin providers on top of it. `providers/index.ts` picks one from the model name (`grok…`,
-  `copilot…`).
 - **DeepSeek** (`providers/deepseek.ts`) is not a separate backend: it is the same Claude Code
   session with `ANTHROPIC_BASE_URL` pointed at DeepSeek's Anthropic-compatible API, so tools,
   permissions and resume behave as with Claude. The key comes from `$DEEPSEEK_API_KEY` or
@@ -154,13 +150,11 @@ stale information.
   `providers/models.ts` lists the choices and checks whether each backend can run;
   `ui/input/models.ts` opens it and applies a choice; "outro…" accepts any model name.
 - **Each tab has its own model** (`Tab.modelOverride`, saved per directory as `tabModels` in the
-  config). This way one tab can talk to Claude, another to Grok and another to Copilot at the same
-  time. Always ask `tabModel(tab, state, agentModel)` (in `state/reducer.ts`) which model a tab
-  uses, so the session, the input placeholder, the status bar and the usage button agree. Claude,
-  Grok and Copilot cannot resume each other's conversations: switching backend in a tab starts a
-  new conversation on the next message.
-- Both expose the same surface (`send`, `respond`, `interrupt`, `stop`, `subscribe`), typed as
-  `Session` in `ui/app/types.ts`.
+  config). This way one tab can talk to Claude, another to DeepSeek at the same time. Always ask
+  `tabModel(tab, state, agentModel)` (in `state/reducer.ts`) which model a tab uses, so the
+  session, the input placeholder, the status bar and the usage button agree.
+- The session exposes `send`, `respond`, `interrupt`, `stop`, `subscribe`, typed as `Session` in
+  `ui/app/types.ts`.
 - `claude/edits.ts` has the edit-tool helpers: which file a tool writes, snapshots for undo,
   restoring a turn, and the editable field of a tool call.
 
@@ -186,11 +180,6 @@ Put `action: "mykind:<arg>"` on the segment or row and add `case "mykind"` to
 Add it to `Block` in `state/types.ts`, create or update it in `state/reducer.ts`, and draw it in
 `view/chatRows.ts`.
 
-**A new ACP backend**
-Write a provider next to `providers/grok.ts`, register it in `ACP_PROVIDERS` in
-`providers/index.ts`, and add its mark and spinner wording where `acpActive` is used
-(`view/mascot.ts`, `ui/app/screen.ts`).
-
 ## Debugging
 
 - `CTUI_DEBUG=/tmp/phx.log phx` logs every key, focus change and notification decision as JSON
@@ -204,16 +193,20 @@ Write a provider next to `providers/grok.ts`, register it in `ACP_PROVIDERS` in
 
 `lib/sync.ts` + `ui/hooks/useSync.ts`. Optional: on only when `~/.config/phoenix-a/neon.url` holds a
 Neon Postgres connection string. Tables `settings` (key → JSON text), `files` (path, content, hash,
-tombstone) and `machines`, created on first use.
+tombstone), `tickets` (uid, id, project, status, note content, machine) and `machines`, created on
+first use.
 
-- Synced: `SYNCED_SETTINGS` (theme, default model, effort, details, agent, filter, tickets) and the
-  `.md` files of the global `agentes/`, `orquestracao/` and the tickets folder. Tabs, sidebar,
-  caches, API keys and conversations stay local.
+- Synced: `SYNCED_SETTINGS` (theme, default model, effort, details, agent, filter, tickets), the
+  `.md` files of the global `agentes/` and `orquestracao/`, and the `tickets` table (the local
+  ticket notes are its offline copy; open/status changes are also pushed right away). Tabs,
+  sidebar, caches, API keys and conversations stay local.
 - Merge is three-way against the last sync's state (`~/.local/state/phoenix-a/sync.json`): one side
   changed → it wins; both → newer wins, and for agents/flows the loser is kept as
-  `<name> (conflito <machine>).md`. Tickets renumbered when two machines took the same id.
+  `<name> (conflito <machine>).md`. Tickets use `uid` as the key; two machines that took the same
+  number are renumbered deterministically.
 - When: on open, 3 s after a synced setting changes, when a local file changed (20 s local check),
-  and every 10 min while the window has focus. Neon suspends when idle, so no constant polling.
+  every 10 min while the window has focus, and right away when a ticket is opened or changes status.
+  Neon suspends when idle, so no constant polling.
 - `maquinas:` in a flow's frontmatter limits where it runs (`flowRunsOn`). `/sync`, `/sync nome <x>`;
   `⟳` in the status bar (red "offline" on failure).
 - The `-pooler` endpoint is PgBouncer: queries run with `prepare: false`.

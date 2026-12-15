@@ -24,7 +24,7 @@ export function modelsRows(index: number, ctx: OverlayContext): Row[] {
     body.push({ segs: [{ text: " " }, { text, fg: sel ? t.bg : current ? t.green : t.text, bg: sel ? t.accent : undefined, bold: sel, action: `modelpick:${i}` }] });
   });
   const other = MODEL_CHOICES.length;
-  const otherText = `${!known && tabModel ? "●" : " "} outro… ${!known && tabModel ? `(${tabModel})` : "digite o nome (ex.: claude-opus-5-5, grok-4.7)"}`.slice(0, inner - 2).padEnd(inner - 2);
+  const otherText = `${!known && tabModel ? "●" : " "} outro… ${!known && tabModel ? `(${tabModel})` : "digite o nome (ex.: claude-opus-5-5)"}`.slice(0, inner - 2).padEnd(inner - 2);
   body.push(blankRow());
   body.push({ segs: [{ text: " " }, { text: otherText, fg: index === other ? t.bg : t.dim, bg: index === other ? t.accent : undefined, action: `modelpick:${other}` }] });
   body.push(blankRow());

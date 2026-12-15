@@ -62,5 +62,3 @@ export const nextEffort = (current: string): string => EFFORTS[(EFFORTS.indexOf(
 
 /** Claude's spinner. */
 export const FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
-/** Grok's and Copilot's spinner: braille dots chasing round, in place of Claude's ✻. */
-export const ACP_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];

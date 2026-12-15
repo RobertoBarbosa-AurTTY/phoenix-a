@@ -6,13 +6,12 @@
  */
 import type { Key } from "ink";
 import type { ClaudeSession } from "../../claude/session.js";
-import type { AcpSession } from "../../providers/acp.js";
 import type { TicketStatus } from "../../lib/tickets.js";
 import type { CodeEdit } from "../../view/codeEdit.js";
 import type * as ed from "../editor.js";
 
-/** A running backend for one tab: Claude Code (`claude -p`) or an ACP agent (Grok, Copilot). */
-export type Session = ClaudeSession | AcpSession;
+/** A running backend for one tab: Claude Code (`claude -p`). */
+export type Session = ClaudeSession;
 
 /** The key info Ink's useInput hands to its callback. */
 export type InkKey = Key;
@@ -37,7 +36,7 @@ export type Overlay =
   | { kind: "models"; index: number }
   /** Agent picker: index 0 is the default style, then loadAgents order. */
   | { kind: "agents"; index: number }
-  /** Tickets of the current project; `all` also shows finished and cancelled ones. */
+  /** Tickets of the current project; `all` shows the history (finalizados + cancelados) instead of only pending. */
   | { kind: "tickets"; index: number; all: boolean }
   /** A .md file (agent, ticket or flow) open in the code editor; esc goes back to its list. */
   | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string; back: FileEditorBack }

@@ -15,7 +15,7 @@ import { App } from "./ui/App.js";
 
 const arg = process.argv[2];
 if (arg === "-h" || arg === "--help") {
-  console.log("uso: phx [diretório]\n\nPhoenix A: chat de terminal para o Claude Code, o Grok e o Copilot. F1 dentro do app mostra os atalhos.");
+  console.log("uso: phx [diretório]\n\nPhoenix A: chat de terminal para o Claude Code e o DeepSeek. F1 dentro do app mostra os atalhos.");
   process.exit(0);
 }
 
@@ -42,7 +42,7 @@ seedAgents();
 seedFlows();
 const saved = (config.tabs ?? []).filter((d) => d !== cwd && existsSync(d)).slice(0, 8);
 const defaultModel = config.model ?? "sonnet";
-// Each tab gets back the model it had (Claude in one, Grok in another…).
+// Each tab gets back the model it had (Claude in one, DeepSeek in another…).
 const tabs = [cwd, ...saved].map((dir) => newTab(dir, config.tabModels?.[dir] ?? defaultModel));
 
 const initial: AppState = {

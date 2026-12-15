@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { SYNCED_SETTINGS, type SyncedSettings, defaultEngine, syncConfigured } from "../../lib/sync.js";
+import { applySyncedFree } from "../../lib/freeQuota.js";
 
 const engine = () => defaultEngine();
 import { relativeTime } from "../../lib/system.js";
@@ -69,6 +70,7 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
         if (settings.some((k) => SESSION_KEYS.has(k))) d.sessions.restartIdleSessions();
       }
       if (r.pulled.agentes) d.agents.reloadAgents();
+      if (r.free) applySyncedFree(r.free.day, r.free.mine, r.free.others);
       if (r.pulled.orquestracao) d.flows.reloadFlows();
       if (r.pulled.tickets) d.tickets.reloadTickets();
       const pulled = r.pulled.agentes + r.pulled.orquestracao + r.pulled.tickets;

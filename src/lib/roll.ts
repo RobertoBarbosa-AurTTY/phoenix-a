@@ -4,8 +4,8 @@
  * The model receives only a short brief built here, from the messages we
  * already have — no extra turn is spent asking an overloaded model to summarize.
  *
- * Cached providers (Claude, DeepSeek, Grok) roll at 80k tokens or half the
- * window. The free model resends every token, so it rolls at 40k.
+ * Cached providers (Claude, DeepSeek) roll at 80k tokens or half the window.
+ * The free model resends every token, so it rolls at 40k.
  */
 import { peelAside, withoutAsides } from "./aside.js";
 import { peelReply } from "./reply.js";

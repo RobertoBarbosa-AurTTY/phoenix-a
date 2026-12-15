@@ -30,8 +30,6 @@ export type SessionEvent =
   | { type: "init"; sessionId: string; model: string; mcpServers: McpServer[]; slashCommands: string[] }
   | { type: "thinking" }
   | { type: "message-start"; contextTokens: number }
-  /** Tokens the live context holds now, from agents that report it (ACP usage_update). */
-  | { type: "context"; tokens: number }
   | { type: "usage"; usage: Usage }
   | { type: "text-start"; key: string }
   | { type: "text-delta"; key: string; text: string }
@@ -66,8 +64,6 @@ export interface PlanLimits {
   sessionResets?: number;
   weekResets?: number;
   at: number;
-  /** Set when the numbers are Grok's plan, kept apart from Claude's. */
-  source?: "grok";
 }
 
 /** A user message: plain text, or text plus images. */

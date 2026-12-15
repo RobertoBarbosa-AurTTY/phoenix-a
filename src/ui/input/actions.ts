@@ -15,8 +15,6 @@
  *   img:<path>                           open an image from an answer
  *   copy:<id> usage palette theme quit…  misc buttons
  */
-import { grokUsage, isGrokModel } from "../../providers/grok.js";
-import { acpProviderFor, imageRoots } from "../../providers/index.js";
 import { tabModel } from "../../state/reducer.js";
 import { deepseekBalance, deepseekPeak, deepseekPeakHoursLocal, deepseekRate, isDeepseekModel } from "../../providers/deepseek.js";
 import { usd } from "../chrome.js";
@@ -124,7 +122,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return ws.undoTurn(rest);
     case "img": {
       // An image in an answer: open the file full size in a desktop viewer.
-      const path = resolveImage(rest, imageRoots(tab.cwd, tab.sessionId));
+      const path = resolveImage(rest, [tab.cwd]);
       if (!path) return notice(`não encontrei a imagem ${rest}`, "error");
       if (!openImage(path)) return notice(`nenhum visualizador de imagens instalado · arquivo: ${path}`, "error");
       return;
@@ -241,7 +239,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
 
     // ---- tickets
     case "tickets":
-      return tickets.openTickets();
+      return tickets.openTickets(rest === "all");
     case "ticketopen": {
       const x = tickets.allTickets.find((y) => y.id === Number(rest));
       if (!x) return;
@@ -264,17 +262,6 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "usage": {
       const model = tabModel(tab, state, agents.activeAgent?.model);
       if (isDeepseekModel(model)) return deepseekReport(ctl, model!);
-      if (acpProviderFor(model)?.agent === "copilot") {
-        return notice("o Copilot não informa o uso do plano por aqui; veja em github.com/settings/copilot");
-      }
-      if (isGrokModel(model)) {
-        void grokUsage().then((limits) => {
-          if (!limits) return notice("o Grok não informou o uso do plano agora", "error");
-          dispatch({ type: "set-limits", limits });
-          notice(`Grok: ${Math.round(limits.week! * 100)}% da cota semanal usada${limits.weekResets ? `, renova em ${new Date(limits.weekResets * 1000).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}` : ""}`);
-        });
-        return;
-      }
       if (tab.busy) return notice("espere a resposta terminar para ver o uso detalhado");
       return sessions.send(tab, "/usage");
     }

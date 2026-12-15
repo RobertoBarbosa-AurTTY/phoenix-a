@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SyncEngine, type SyncedSettings } from "./sync.js";
 import { memoryStore } from "./syncStore.js";
+import { noteFreeRequest } from "./freeQuota.js";
+import { listTickets, openTicket, updateTicket } from "./tickets.js";
 import { recordUsage } from "./usage.js";
 
 const temps: string[] = [];
@@ -28,10 +30,12 @@ function machine(name: string, store: ReturnType<typeof memoryStore>, time: Retu
   const roots = { agentes: join(dir, "agentes"), orquestracao: join(dir, "orquestracao"), tickets: join(dir, "tickets") };
   for (const d of Object.values(roots)) mkdirSync(d, { recursive: true });
   const usageFile = join(dir, "usage.jsonl");
+  const freeFile = join(dir, "free-quota.json");
   const engine = new SyncEngine({
     roots,
     stateFile: join(dir, "sync.json"),
     usageFile,
+    freeFile,
     store: () => store,
     now: time.now,
     remove: (f) => unlinkSync(f),
@@ -42,6 +46,7 @@ function machine(name: string, store: ReturnType<typeof memoryStore>, time: Retu
     engine,
     roots,
     usageFile,
+    freeFile,
     /** Writes a file with mtime = the shared clock (so conflicts are deterministic). */
     write(root: keyof typeof roots, name: string, content: string) {
       const f = join(roots[root], name);
@@ -248,6 +253,64 @@ describe("files", () => {
   });
 });
 
+describe("tickets", () => {
+  test("a new ticket is saved in the database and reaches the other machine", async () => {
+    const { a, b, store } = setup();
+    const t = openTicket("Corrigir login", "o login falha", "x", a.roots.tickets);
+    await a.sync();
+    expect(store.tickets.get(t.uid)?.status).toBe("pendente");
+    const r = await b.sync();
+    expect(r.pulled.tickets).toBe(1);
+    const got = listTickets(undefined, b.roots.tickets);
+    expect(got.map((x) => x.uid)).toEqual([t.uid]);
+    expect(got[0]!.title).toBe("Corrigir login");
+  });
+
+  test("finishing here marks it finalizado in the database and on the other machine", async () => {
+    const { a, b, store } = setup();
+    const t = openTicket("Entrega", "testes", "x", a.roots.tickets);
+    await a.sync();
+    await b.sync();
+    updateTicket(t.id, { status: "finalizado", result: "ok" }, a.roots.tickets);
+    await a.sync();
+    const row = store.tickets.get(t.uid)!;
+    expect(row.status).toBe("finalizado");
+    expect(row.result).toBe("ok");
+    await b.sync();
+    const got = listTickets(undefined, b.roots.tickets);
+    expect(got[0]!.status).toBe("finalizado");
+    expect(got[0]!.result).toBe("ok");
+  });
+
+  test("prose typed into a note by hand is not lost", async () => {
+    const { a, b } = setup();
+    const t = openTicket("Ajuste", "algo", "x", a.roots.tickets);
+    await a.sync();
+    await b.sync();
+    const path = listTickets(undefined, a.roots.tickets)[0]!.path;
+    a.write("tickets", path.slice(path.lastIndexOf("/") + 1), readFileSync(path, "utf8") + "\nnota livre no Obsidian\n");
+    await a.sync();
+    await b.sync();
+    const got = listTickets(undefined, b.roots.tickets)[0]!;
+    expect(got.uid).toBe(t.uid);
+    expect(readFileSync(got.path, "utf8")).toContain("nota livre no Obsidian");
+  });
+
+  test("a title change renames the note on the other machine without duplicating it", async () => {
+    const { a, b } = setup();
+    const t = openTicket("Nome antigo", "algo", "x", a.roots.tickets);
+    await a.sync();
+    await b.sync();
+    updateTicket(t.id, { title: "Nome novo" }, a.roots.tickets);
+    await a.sync();
+    await b.sync();
+    const got = listTickets(undefined, b.roots.tickets);
+    expect(got).toHaveLength(1);
+    expect(got[0]!.title).toBe("Nome novo");
+    expect(got[0]!.path.endsWith("T-0001 Nome novo.md")).toBe(true);
+  });
+});
+
 describe("usage", () => {
   test("each answer is uploaded once and every machine sees all of them", async () => {
     const { a, b, store } = setup();
@@ -262,5 +325,18 @@ describe("usage", () => {
     recordUsage({ ...row, machine: "trabalho" }, b.usageFile);
     const all = await b.engine.usage(new Date(0));
     expect(all.map((r) => r.machine).sort()).toEqual(["pessoal", "pessoal", "trabalho"]);
+  });
+});
+
+describe("free quota", () => {
+  test("each machine uploads its count and reads the others' sum", async () => {
+    const { a, b, time } = setup();
+    for (let i = 0; i < 3; i++) noteFreeRequest(time.now(), a.freeFile);
+    for (let i = 0; i < 2; i++) noteFreeRequest(time.now(), b.freeFile);
+    expect((await a.sync()).free).toEqual({ day: "2026-12-13", mine: 3, others: 0 });
+    expect((await b.sync()).free).toEqual({ day: "2026-12-13", mine: 2, others: 3 });
+    expect((await a.sync()).free).toEqual({ day: "2026-12-13", mine: 3, others: 2 });
+    for (let i = 0; i < 5; i++) noteFreeRequest(time.now(), a.freeFile);
+    expect((await a.sync()).free).toEqual({ day: "2026-12-13", mine: 8, others: 2 });
   });
 });

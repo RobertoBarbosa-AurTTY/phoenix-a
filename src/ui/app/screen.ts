@@ -12,7 +12,6 @@
 import { useEffect, useMemo } from "react";
 import { humanBytes } from "../../lib/image.js";
 import { previewVersion } from "../../lib/imagePreview.js";
-import { acpProviderFor } from "../../providers/index.js";
 import { tabModel } from "../../state/reducer.js";
 import { deepseekPeak, isDeepseekModel } from "../../providers/deepseek.js";
 import { isFreeModel } from "../../providers/sandbase.js";
@@ -27,7 +26,7 @@ import { filterPalette, paletteActions } from "../input/palette.js";
 import { suggestionsFor } from "../input/suggestions.js";
 import { overlayRows } from "../overlays/index.js";
 import { MINI_WIDTH, buildMiniSidebar, buildSidebar } from "../sidebarRows.js";
-import { ACP_FRAMES, FRAMES } from "./commands.js";
+import { FRAMES } from "./commands.js";
 import type { Ctl } from "./controller.js";
 import { type Hit, collectHits } from "./hits.js";
 
@@ -40,12 +39,10 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   const { focus, overlay, editor, frame } = view;
   const codeEdit = code.codeEdit;
 
-  // The active tab talks to Grok or Copilot: its mark, spinner and wording replace Claude's.
+  // A custom agent may pin its own model and effort for this tab.
   const activeAgent = agents.activeAgent;
   const model = tabModel(tab, state, activeAgent?.model);
-  const acpActive = acpProviderFor(model);
-  const frames = acpActive ? ACP_FRAMES : FRAMES;
-  const spinner = frames[frame % frames.length]!;
+  const spinner = FRAMES[frame % FRAMES.length]!;
 
   // ---- completion and palette
 
@@ -73,7 +70,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   const quoted = view.replyTo[tab.id];
   const aside = !!view.asideOn[tab.id];
   const marking = focus === "chat" && view.selectedTool?.startsWith("msg:");
-  const who = acpActive?.label ?? (model === "deepclaude-pro" ? "DeepClaude Pro" : model === "deepclaude-flash" ? "DeepClaude Flash" : isDeepseekModel(model) ? "DeepSeek" : isFreeModel(model) ? "DeepSeek Free" : "Claude");
+  const who = model === "deepclaude-pro" ? "DeepClaude Pro" : model === "deepclaude-flash" ? "DeepClaude Flash" : isDeepseekModel(model) ? "DeepSeek" : isFreeModel(model) ? "DeepSeek Free" : "Claude";
   const placeholder = codeEdit
     ? "editando código no balão acima · ctrl+s salva · esc cancela"
     : tab.permission
@@ -133,14 +130,14 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
         selected: focus === "chat" ? view.selectedTool : undefined,
         frame: spinner,
         tick: frame,
-        agent: acpActive?.agent ?? (isDeepseekModel(model) || isFreeModel(model) ? "deepseek" : undefined),
+        agent: isDeepseekModel(model) || isFreeModel(model) ? "deepseek" : undefined,
         copied: view.copied,
         details: state.details,
         expanded: view.expandedGroups,
         codeEdit,
       }),
     // previewVersion: an image preview finished loading in the background.
-    [tab, chatW, t, focus, view.selectedTool, frame, view.copied, state.details, view.expandedGroups, codeEdit, acpActive, previewVersion()],
+    [tab, chatW, t, focus, view.selectedTool, frame, view.copied, state.details, view.expandedGroups, codeEdit, previewVersion()],
   );
   const toolIds = [...layout.toolRows.keys()];
   const maxScroll = Math.max(0, layout.rows.length - chatH);
@@ -177,7 +174,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       ? buildMiniSidebar(tab, middleH, t)
       : buildSidebar(
           tab,
-          { focused: focus === "sidebar", cursor: view.sidebarCursor, tickets: state.tickets ? tickets.pendingTickets : undefined },
+          { focused: focus === "sidebar", cursor: view.sidebarCursor, tickets: state.tickets ? tickets.pendingTickets : undefined, history: state.tickets ? tickets.historyTickets : undefined },
           sidebarW,
           middleH,
           t,
@@ -190,7 +187,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       blankRow(),
       ...overlayRows(overlay, {
         t, chatW, chatOuterW, chatH, cwd: tab.cwd,
-        project: tickets.project, projectTickets: tickets.projectTickets, pendingTickets: tickets.pendingTickets,
+        project: tickets.project, projectTickets: tickets.projectTickets, pendingTickets: tickets.pendingTickets, historyTickets: tickets.historyTickets,
         agents: agents.agents, activeAgentId: state.agent, flows: flows.flows, paletteFiltered, tabModel: model,
       }),
     ];
@@ -230,9 +227,9 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
     statusRow(tab, cols, t, {
       defaultModel: model,
       effort: activeAgent?.effort ?? state.effort,
-      // The bar follows the model in use: Grok's weekly pool, Claude's plan, or none for Copilot.
+      // The bar follows the model in use: Claude's plan, or none.
       // DeepSeek is paid per use: no plan limits to show.
-      limits: acpActive?.agent === "grok" ? state.grokLimits : acpActive || isDeepseekModel(model) || isFreeModel(model) ? undefined : state.limits,
+      limits: isDeepseekModel(model) || isFreeModel(model) ? undefined : state.limits,
       free: isFreeModel(model),
       freeUsed: state.freeUsed,
       deepseek: isDeepseekModel(model) ? { balance: state.deepseekBalance?.usd, ...deepseekPeak() } : undefined,

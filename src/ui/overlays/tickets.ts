@@ -1,4 +1,4 @@
-/** The tickets panel: pending/all filter, delivery-time stats, the list and the selected ticket. */
+/** The tickets panel: pendentes/histórico filter, delivery-time stats, the list and the selected ticket. */
 import { basename } from "node:path";
 import { I } from "../icons.js";
 import { type TicketStatus, type Ticket, formatDuration, parseWhen, shortWhen, ticketStats } from "../../lib/tickets.js";
@@ -6,14 +6,16 @@ import { type Row, blankRow } from "../../text/segments.js";
 import { boxRows, paragraph } from "../chrome.js";
 import { type OverlayContext, boxWidths } from "./context.js";
 
-/** The tickets the panel lists: pending only, or every ticket of the project. */
-export const ticketsShown = (ctx: Pick<OverlayContext, "projectTickets" | "pendingTickets">, all: boolean): Ticket[] =>
-  all ? ctx.projectTickets : ctx.pendingTickets;
+/** The tickets the panel lists: pending only, or the history (finished and cancelled). */
+export const ticketsShown = (ctx: Pick<OverlayContext, "pendingTickets" | "historyTickets">, all: boolean): Ticket[] =>
+  all ? ctx.historyTickets : ctx.pendingTickets;
 
 export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): Row[] {
-  const { t, chatH, chatOuterW, projectTickets, pendingTickets, project } = ctx;
+  const { t, chatH, chatOuterW, projectTickets, pendingTickets, historyTickets, project } = ctx;
   const { boxW, inner } = boxWidths(ctx);
   const list = ticketsShown(ctx, all);
+  const finished = projectTickets.filter((x) => x.status === "finalizado").length;
+  const cancelled = projectTickets.filter((x) => x.status === "cancelado").length;
   /** Resolution time of the project's delivered tickets. */
   const statsRow = (): Row => {
     const st = ticketStats(projectTickets);
@@ -24,7 +26,7 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
         { text: formatDuration(st.average!), fg: t.green, bold: true },
         { text: "  ·  mediana ", fg: t.dim },
         { text: formatDuration(st.median!), fg: t.green, bold: true },
-        { text: `  ·  ${st.delivered} entregue${st.delivered > 1 ? "s" : ""}  ·  ${pendingTickets.length} pendente${pendingTickets.length === 1 ? "" : "s"}`, fg: t.dim },
+        { text: `  ·  ${finished} finalizado${finished === 1 ? "" : "s"}  ·  ${cancelled} cancelado${cancelled === 1 ? "" : "s"}  ·  ${pendingTickets.length} pendente${pendingTickets.length === 1 ? "" : "s"}`, fg: t.dim },
       ],
     };
   };
@@ -53,7 +55,7 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
     {
       segs: [
         { text: all ? "  pendentes " : " ● pendentes ", fg: all ? t.dim : t.white, bold: !all, action: "ticketfilter:0" },
-        { text: all ? " ● todos " : "  todos ", fg: all ? t.white : t.dim, bold: all, action: "ticketfilter:1" },
+        { text: all ? " ● histórico " : "  histórico ", fg: all ? t.white : t.dim, bold: all, action: "ticketfilter:1" },
         { text: `   ${project}`, fg: t.dim },
       ],
     },
@@ -61,7 +63,14 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },
     ...rows,
   ];
-  if (!list.length) body.push(...paragraph(all ? "Nenhum ticket neste projeto ainda." : "Nenhuma demanda pendente. O Claude abre um ticket quando você pede um trabalho.", inner, t.dim));
+  if (!list.length)
+    body.push(
+      ...paragraph(
+        all ? "Nenhum ticket finalizado ou cancelado neste projeto ainda." : "Nenhuma demanda pendente. O Claude abre um ticket quando você pede um trabalho.",
+        inner,
+        t.dim,
+      ),
+    );
   body.push(blankRow());
   if (sel) {
     if (sel.scope) body.push(...paragraph(`Escopo: ${sel.scope}`, inner, t.text));
@@ -86,6 +95,6 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
       ],
     });
   }
-  body.push({ segs: [{ text: "f finaliza · c cancela · p reabre · ⏎ nota · n novo · tab filtro", fg: t.dim }] });
+  body.push({ segs: [{ text: "f finaliza · c cancela · p reabre · ⏎ nota · n novo · tab pendentes/histórico", fg: t.dim }] });
   return boxRows(`${I.ticket} tickets`, body, chatOuterW, t, boxW);
 }

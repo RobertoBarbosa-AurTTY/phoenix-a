@@ -157,11 +157,13 @@ creates a new one. A change applies from the next message, and the conversation 
 ### Demand tickets in Obsidian
 
 Instead of saving everything as memory, Claude keeps one note per **demand** in your Obsidian vault
-(`<vault>/Claude/Tickets`), holding only the scope and the solution:
+(`<vault>/Claude/Tickets`), holding only the scope and the solution, and saves every ticket in the
+**tickets table of the sync database** (the note is the offline copy and the Obsidian view):
 
 ```markdown
 ---
 id: 12
+uid: 0b9a…              # stable id in the database
 status: finalizado      # pendente | finalizado | cancelado
 projeto: api-pedidos
 criado: 2026-12-11T14:02
@@ -183,15 +185,20 @@ tickets, opens one if none covers it, and marks it `finalizado` with the solutio
 when it is done (or `cancelado` with the reason). Questions and chit-chat get no ticket, and Claude
 is told not to write other notes about the demand.
 
-The sidebar lists the project's pending tickets. Click one or type `/tickets` to open the panel:
+The sidebar lists the project's pending tickets and, right below **nova conversa**, the recent
+history (finalizados and cancelados; click one to open it in the panel). Click a pending ticket
+or type `/tickets` to open the panel:
 `f` finishes, `c` cancels, `p` reopens (each asks for an optional one-line solution or reason),
 `⏎` opens the note in the built-in editor, `n` opens a ticket yourself and `tab` switches between
-pending and all. Claude is told about the changes you make.
+**pendentes** and **histórico** (the whole history of finalizados and cancelados, newest first;
+nothing is pruned). Claude is told about the changes you make.
 The top of the panel shows your **delivery time** for the project: the average and the median
 from opening to `finalizado`, so you can see how long a demand takes you. It is wall-clock time,
 so a ticket left open overnight counts the night; the median keeps one of those from skewing it. `/tickets off` turns the feature off.
 Obsidian is optional: the notes go to `~/Obsidian Vault` or `~/Documents/Obsidian Vault` when one
 exists, otherwise to `~/.local/share/phoenix-a/tickets`. Set `CTUI_TICKETS` to use another folder.
+With `/sync` configured, every open/status change also goes straight to the Neon `tickets` table;
+the next sync brings the other machines' tickets down as notes (a hand edit in Obsidian is kept).
 
 ### Orchestration: rules and flows for every agent
 
@@ -278,7 +285,7 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   is empty; the timer stops as soon as the conversation starts.
 - **Tabs per project directory**, restored on the next start: `alt+1…9`, `/aba <dir>`, or the `+`
   in the header; the `✕` next to a tab (or `/fechar`) closes it.
-- **Sidebar** with "new conversation" (conversations are disposable: there is no list to go back to, and every start is a fresh one), files in context, MCP
+- **Sidebar** with "new conversation" (conversations are disposable: there is no list to go back to, and every start is a fresh one), the project's recent ticket history, files in context, MCP
   servers and Claude's task list; `^b` shows or hides it.
 - **Bubbles:** yours on the right, Claude's on the left, with times. Code blocks and commands
   (Bash calls and `!` shell lines) have a copy button; for any other text, drag to select. Tool calls
@@ -304,8 +311,9 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
     `pruning`, whether the next prompt will be cut. The port is the local one Phoenix A gave to Claude
     (`ANTHROPIC_BASE_URL`); the proxy only listens on 127.0.0.1.
 - **Free daily cap:** on SandBase free the status bar shows `free N/200` for the UTC day (resets at
-  21:00 in Brasília). At 200 the next message is refused. A free agent stops after 8 tool rounds and
-  cannot spawn a subagent.
+  21:00 in Brasília). At 200 the next message is refused. A free agent cannot spawn a subagent.
+  With `/sync` configured, this count also lives in the Neon `free_usage` table (one row per day and
+  machine), so it survives a reinstall and the bar counts every computer's requests together.
 - **Notifications** when Claude finishes or asks for permission while the window is unfocused or
   the tab is in the background: `notify-send`, the X urgency hint (shown by tiling WMs such as
   bspwm) and a `●` on the tab.
@@ -404,7 +412,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/filtro [on\|off]` | secrets and personal data filter |
 | `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
 | `/orquestracao [name]` | rules and flows for every agent; with a name, runs that flow |
-| `/tickets [todos\|on\|off]` | demand tickets panel, or turn tickets on or off |
+| `/tickets [historico\|todos\|on\|off]` | demand tickets panel (pending, or the full history), or turn tickets on or off |
 | `/economia [on\|off]` | prune old tool outputs on the free model; Claude and paid DeepSeek stay intact |
 | `/agentes [name]` | choose an agent, or open the list to edit their `.md` |
 | `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |
@@ -435,7 +443,7 @@ sidebar, open tabs, model, effort, filter, history pruning, last plan usage and 
 ## Another machine
 
 The code travels through git; the application's own `/sync` (Neon) does **not** carry code —
-it syncs `config.json` globals, `agentes/`, `orquestracao/`, tickets and the usage history.
+it syncs `config.json` globals, `agentes/`, `orquestracao/`, the `tickets` table and the usage history.
 
 ```sh
 git clone https://github.com/RobertoBarbosa-AurTTY/phoenix-a   # first time
@@ -487,7 +495,7 @@ src/
 │   ├── history.ts        lists and loads stored Claude Code sessions
 │   ├── diff.ts           builds the diff shown for Edit/Write before they run
 │   └── edits.ts          edit-tool helpers: snapshots, undo, the editable field of a tool call
-├── providers/            ACP backends: generic acp.ts, grok.ts, copilot.ts, registry index.ts
+├── providers/            model backends: DeepSeek, SandBase free model, model picker list
 ├── proxy/                local proxy in front of SandBase and paid DeepSeek; prunes old tool outputs, tracks cost and cache hit
 ├── state/                app state and reducer
 ├── text/                 styled segments, wrapping, Markdown, highlighting, charts, tables

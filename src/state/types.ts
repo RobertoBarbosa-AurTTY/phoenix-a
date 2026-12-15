@@ -32,7 +32,7 @@ export interface DiffInfo {
 }
 
 /** Who answered, when it was not Claude. */
-export type Agent = "grok" | "copilot" | "deepseek";
+export type Agent = "deepseek";
 
 export type Block =
   | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[]; reply?: ReplyRef; aside?: boolean }
@@ -127,7 +127,7 @@ export interface Tab {
   tokensOut: number;
   /** Prompt tokens served from the provider's cache (a hit); 0 where the provider has none. */
   cacheRead: number;
-  /** Estimated USD this conversation spent on DeepSeek (Claude, Grok and Copilot are plans, not counted). */
+  /** Estimated USD this conversation spent on DeepSeek (Claude is a plan, not counted). */
   costUsd?: number;
   contextUsed: number;
   contextWindow: number;
@@ -155,8 +155,6 @@ export interface AppState {
   /** Slash commands Claude Code reported last time, so completion works before the first message. */
   commands: string[];
   limits?: import("../claude/session.js").PlanLimits;
-  /** Grok plan usage, shown when the active model is Grok. */
-  grokLimits?: import("../claude/session.js").PlanLimits;
   /** DeepSeek account balance in USD, as its API last reported it. */
   deepseekBalance?: { usd: number; at: number };
   /** Estimated tokens the triagem MCP kept out of Claude today. */

@@ -12,7 +12,7 @@ export interface ModelChoice {
   id: string;
   label: string;
   /** Group header shown above the first model of each backend. */
-  group: "Claude" | "Grok" | "Copilot" | "DeepSeek" | "Free";
+  group: "Claude" | "DeepSeek" | "Free";
   detail: string;
 }
 
@@ -20,8 +20,6 @@ export const MODEL_CHOICES: ModelChoice[] = [
   { id: "sonnet", label: "Sonnet", group: "Claude", detail: "equilibrado · plano Claude" },
   { id: "opus", label: "Opus", group: "Claude", detail: "o mais capaz · gasta mais do plano" },
   { id: "haiku", label: "Haiku", group: "Claude", detail: "rápido e econômico" },
-  { id: "grok", label: "Grok", group: "Grok", detail: "modelo padrão do Grok Build · plano Grok" },
-  { id: "copilot", label: "Copilot", group: "Copilot", detail: "modelo padrão do Copilot · plano Copilot" },
   { id: "deepclaude-pro", label: "DeepClaude Pro", group: "DeepSeek", detail: "V4 Pro no Claude Code · API paga por uso" },
   { id: "deepclaude-flash", label: "DeepClaude Flash", group: "DeepSeek", detail: "Flash no Claude Code · API paga por uso" },
   { id: "free", label: "DeepSeek Free", group: "Free", detail: "DeepSeek V4.1 Flash pelo SandBase · grátis" },
@@ -44,10 +42,6 @@ export function unavailable(group: ModelChoice["group"]): string | undefined {
   switch (group) {
     case "Claude":
       return inPath("claude") ? undefined : "claude não instalado";
-    case "Grok":
-      return inPath("grok") ? undefined : "grok não instalado";
-    case "Copilot":
-      return inPath("copilot") ? undefined : "copilot não instalado";
     case "DeepSeek":
       if (!inPath("claude")) return "precisa do claude instalado";
       return deepseekKey() ? undefined : "sem chave: ⏎ pede a chave";

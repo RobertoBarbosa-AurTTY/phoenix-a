@@ -8,6 +8,7 @@ import { tildePath } from "../../lib/system.js";
 import { agentId, createAgent } from "../../lib/agents.js";
 import { createFlow } from "../../lib/flows.js";
 import { clipboardText } from "../../lib/image.js";
+import { pushTicketNow } from "../../lib/sync.js";
 import { openTicket } from "../../lib/tickets.js";
 import type { Ctl } from "../app/controller.js";
 import { codeKey, editKey, normalizeNewlines } from "../app/keys.js";
@@ -189,6 +190,7 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
       const title = value.trim();
       if (!title) return setOverlay({ ...o, error: "dê um título à demanda" });
       const created = openTicket(title, "", tickets.project);
+      void pushTicketNow(created).catch(() => {});
       tickets.reloadTickets();
       core.notice(`${I.ticket} ticket #${created.id} aberto: ${created.title}`);
       return tickets.openTickets();

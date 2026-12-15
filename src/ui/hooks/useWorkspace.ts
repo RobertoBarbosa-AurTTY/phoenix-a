@@ -14,7 +14,6 @@ import { expandHome, saveConfig, shortModel, tildePath } from "../../lib/system.
 import { ticketsDir } from "../../lib/tickets.js";
 import { newTab } from "../../state/reducer.js";
 import { normalizeModelId } from "../../providers/deepseek.js";
-import { acpProviderFor, sessionAgent } from "../../providers/index.js";
 import type { Tab } from "../../state/types.js";
 import { themes } from "../../theme.js";
 import { EFFORTS } from "../app/commands.js";
@@ -153,17 +152,10 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
       return notice("use /deepclaude pro ou /deepclaude flash", "error");
     }
     const next = raw ? normalizeModelId(raw) : state.defaultModel;
-    const from = sessionAgent(tab.sessionId);
-    const to = acpProviderFor(next)?.agent;
     // Only this tab changes: the default (what new tabs open with) stays put.
     dispatch({ type: "set-model", tabId: tab.id, model: next });
     stopSession(tab.id);
     notice(`modelo desta aba: ${next ? shortModel(next) : "padrão do Claude Code"} (vale a partir da próxima mensagem)`);
-    // Claude, Grok and Copilot cannot resume each other's conversations.
-    if (tab.sessionId && from !== to) {
-      const name = (agent: typeof from) => (agent ? acpProviderFor(agent)!.label : "Claude");
-      notice(`o ${name(to)} não continua uma conversa do ${name(from)}: a próxima mensagem começa uma conversa nova com ele, e o histórico acima fica só na tela`);
-    }
   };
 
   /** The value only goes into the environment of the claude process; the chat gets the variable name. */

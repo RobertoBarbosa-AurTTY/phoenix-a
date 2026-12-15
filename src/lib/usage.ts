@@ -138,6 +138,6 @@ export function reportMarkdown(r: UsageReport, source: string): string {
     const pct = Math.round((r.freePeakPerMinute / 30) * 100);
     lines.push("", `${pct >= 80 ? "> [!WARNING]" : "> [!NOTE]"}`, `> Free (SandBase): pico de ${r.freePeakPerMinute} pedido${r.freePeakPerMinute === 1 ? "" : "s"} num minuto, ${pct}% do limite de 30/min.`);
   }
-  lines.push("", `Claude, Grok e Copilot são cobrados pelo plano e aparecem como "plano". Fonte: ${source}.`);
+  lines.push("", `Claude é cobrado pelo plano e aparece como "plano". Fonte: ${source}.`);
   return lines.join("\n");
 }

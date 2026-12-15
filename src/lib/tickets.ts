@@ -1,17 +1,21 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 /**
  * Demand tickets: one Markdown note per demand in the Obsidian vault, so memory
  * holds only what was asked (scope) and how it was solved. Shared by the UI and
- * the tickets MCP server that Claude uses.
+ * the tickets MCP server that Claude uses. The notes are also the local copy of
+ * the tickets table in the sync database (lib/sync.ts).
  */
 export type TicketStatus = "pendente" | "finalizado" | "cancelado";
 export const STATUSES: TicketStatus[] = ["pendente", "finalizado", "cancelado"];
 
 export interface Ticket {
   id: number;
+  /** Stable identity in the sync database; the note name can change with the title. */
+  uid: string;
   title: string;
   status: TicketStatus;
   project: string;
@@ -98,6 +102,9 @@ const fileTitle = (s: string) => s.replace(/[\\/:*?"<>|#^[\]]/g, "").replace(/\s
 
 const oneLine = (s: string) => s.replace(/\s*\n+\s*/g, " ").trim();
 
+/** Notes written before the database existed have no uid: the file name stands in for it. */
+export const legacyUid = (path: string) => `note:${basename(path)}`;
+
 export function parseTicket(text: string, path: string): Ticket | undefined {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   if (!m) return undefined;
@@ -112,6 +119,7 @@ export function parseTicket(text: string, path: string): Ticket | undefined {
   const status = STATUSES.includes(meta.status as TicketStatus) ? (meta.status as TicketStatus) : "pendente";
   return {
     id,
+    uid: meta.uid || legacyUid(path),
     title: body.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? `Ticket ${id}`,
     status,
     project: meta.projeto ?? "",
@@ -129,6 +137,7 @@ function render(t: Omit<Ticket, "path">): string {
   const lines = [
     "---",
     `id: ${t.id}`,
+    `uid: ${t.uid}`,
     `status: ${t.status}`,
     `projeto: ${t.project}`,
     `criado: ${t.created}`,
@@ -146,6 +155,9 @@ function render(t: Omit<Ticket, "path">): string {
 }
 
 const fileName = (id: number, title: string) => `T-${String(id).padStart(4, "0")} ${fileTitle(title) || "ticket"}.md`;
+
+/** Where the note for this ticket lives (also used when pulling a row from the database). */
+export const ticketNotePath = (id: number, title: string, dir = ticketsDir()) => join(dir, fileName(id, title));
 
 /** Every ticket, newest first; pass a project to keep only its tickets. */
 export function listTickets(project?: string, dir = ticketsDir()): Ticket[] {
@@ -168,19 +180,31 @@ export function listTickets(project?: string, dir = ticketsDir()): Ticket[] {
 }
 
 /** Gives the note at `path` the next free number (used by sync when two machines picked the same one). */
-export function renumberTicket(path: string, dir = ticketsDir()): void {
+export function renumberTicket(path: string, dir = ticketsDir()): Ticket | undefined {
   const t = parseTicket(readFileSync(path, "utf8"), path);
-  if (!t) return;
+  if (!t) return undefined;
   const id = Math.max(0, ...listTickets(undefined, dir).map((x) => x.id)) + 1;
   const { path: _old, ...rest } = t;
-  writeFileSync(join(dir, fileName(id, t.title)), render({ ...rest, id }));
+  const next = { ...rest, id };
+  const moved = join(dir, fileName(id, t.title));
+  writeFileSync(moved, render(next));
   unlinkSync(path);
+  return { ...next, path: moved };
+}
+
+/** Writes (or rewrites) a ticket note, keeping its uid; used when pulling from the sync database. */
+export function writeTicketNote(t: Ticket, dir = ticketsDir()): string {
+  mkdirSync(dir, { recursive: true });
+  const { path: _old, ...rest } = t;
+  const path = join(dir, fileName(t.id, t.title));
+  writeFileSync(path, render(rest));
+  return path;
 }
 
 export function openTicket(title: string, scope: string, project: string, dir = ticketsDir()): Ticket {
   mkdirSync(dir, { recursive: true });
   const id = Math.max(0, ...listTickets(undefined, dir).map((t) => t.id)) + 1;
-  const t = { id, title: oneLine(title), status: "pendente" as const, project, created: now(), updated: now(), scope: oneLine(scope), result: "" };
+  const t = { id, uid: randomUUID(), title: oneLine(title), status: "pendente" as const, project, created: now(), updated: now(), scope: oneLine(scope), result: "" };
   const path = join(dir, fileName(id, t.title));
   writeFileSync(path, render(t));
   return { ...t, path };
@@ -222,7 +246,7 @@ export function updateTicket(
 
 /** Appended to the system prompt: tickets are the only memory of a demand. */
 export const TICKETS_PROMPT = [
-  "Demand tickets: the user keeps a record of demands as tickets (tools mcp__tickets__*), stored as Markdown notes (usually in their Obsidian vault).",
+  "Demand tickets: the user keeps a record of demands as tickets (tools mcp__tickets__*), stored as Markdown notes (usually in their Obsidian vault) and saved in the sync database.",
   "When the user asks for a concrete piece of work (a fix, a feature, a change, an investigation with a deliverable),",
   "first call ticket_listar to see whether a pending ticket already covers it; if none does, call ticket_abrir once,",
   "with a short title and the scope in one or two sentences. Plain questions, explanations and chit-chat get no ticket.",

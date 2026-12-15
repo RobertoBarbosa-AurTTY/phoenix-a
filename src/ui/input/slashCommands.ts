@@ -63,7 +63,7 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
     case "tickets":
     case "ticket":
       if (arg === "on" || arg === "off") ws.setTickets(arg === "on");
-      else tickets.openTickets(arg === "todos" || arg === "all");
+      else tickets.openTickets(arg === "todos" || arg === "all" || arg === "historico" || arg === "histórico");
       return true;
     case "economia":
     case "economy":

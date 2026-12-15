@@ -1,11 +1,13 @@
 /**
  * Demand tickets: notes in the Obsidian vault (or a local folder) that Claude
- * opens through the tickets MCP. Here: listing them for the active project,
- * changing status by hand, and telling Claude and the flows about it.
+ * opens through the tickets MCP, saved in the sync database. Here: listing them
+ * for the active project, changing status by hand, and telling Claude and the
+ * flows about it.
  */
 import { type MutableRefObject, useMemo, useState } from "react";
 import { basename } from "node:path";
 import type { FlowTrigger } from "../../lib/flows.js";
+import { pushTicketNow } from "../../lib/sync.js";
 import { type Ticket, type TicketStatus, listTickets, updateTicket } from "../../lib/tickets.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
@@ -26,15 +28,18 @@ export function useTickets(core: AppCore, view: ViewState, flows: Flows, listene
   const project = basename(tab.cwd);
   const projectTickets = allTickets.filter((x) => x.project === project);
   const pendingTickets = projectTickets.filter((x) => x.status === "pendente");
+  const historyTickets = projectTickets.filter((x) => x.status !== "pendente");
 
   const openTickets = (all = false) => view.setOverlay({ kind: "tickets", index: 0, all });
 
   const setTicketStatus = (ticket: Ticket, status: TicketStatus, result?: string) => {
+    let updated: Ticket | undefined;
     try {
-      updateTicket(ticket.id, { status, result });
+      updated = updateTicket(ticket.id, { status, result });
     } catch (err) {
       return notice(`não consegui atualizar o ticket #${ticket.id}: ${(err as Error).message}`, "error");
     }
+    if (updated) void pushTicketNow(updated).catch(() => {});
     reloadTickets();
     notice(`${I.ticket} #${ticket.id} ${ticket.title} → ${status}`);
     // Claude learns about it with the next message, so it does not reopen or redo the work.
@@ -55,7 +60,7 @@ export function useTickets(core: AppCore, view: ViewState, flows: Flows, listene
           editor: ed.setText(ticket.result),
         });
 
-  return { allTickets, project, projectTickets, pendingTickets, reloadTickets, openTickets, setTicketStatus, askTicketResult };
+  return { allTickets, project, projectTickets, pendingTickets, historyTickets, reloadTickets, openTickets, setTicketStatus, askTicketResult };
 }
 
 export type Tickets = ReturnType<typeof useTickets>;

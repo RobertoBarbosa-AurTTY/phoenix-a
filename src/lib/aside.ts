@@ -11,25 +11,17 @@
  * (the prefix cache still hits). The next in-context message stops the process
  * and puts the copy back, so the resumed session never contains the asides.
  * Rewriting a line in the middle would bust the cache; restoring a prefix does not.
- *
- * Grok and Copilot keep the session on their side, where a line cannot be cut.
- * Their aside goes to a throwaway session that is shown the conversation as
- * text. The real session never receives it. Dropping the bubbles is the whole cut.
  */
 import { copyFile, mkdir, readFile, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Block } from "../state/types.js";
-import { peelReply } from "./reply.js";
 
 /** One line, so it survives inside a JSONL record and can be found again. */
 export const ASIDE_MARK =
   "[Dúvida à parte, fora do foco desta conversa. Responda com o que ela já sabe. Pode consultar arquivos se precisar, mas não edite nada nem mude o rumo do trabalho.]";
 
 const PEELED = new RegExp(`^${ASIDE_MARK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n\\n([\\s\\S]*)$`);
-
-/** How much of the conversation a throwaway session is shown. The tail wins. */
-const TRANSCRIPT_CHARS = 12_000;
 
 /** The text the model receives for an aside on the live session. */
 export function withAside(text: string): string {
@@ -68,37 +60,6 @@ export function withoutAsides(blocks: Block[]): Block[] {
     out.push(block);
   }
   return out;
-}
-
-function oneLine(text: string, max: number): string {
-  const plain = text.replace(/\s+/g, " ").trim();
-  if (plain.length <= max) return plain;
-  return plain.slice(0, max - 1).trimEnd() + "…";
-}
-
-/**
- * Prompt for a backend that cannot delete a turn. The throwaway session sees
- * the conversation (asides included, so a second doubt can follow the first)
- * and is told this is not a new task.
- */
-export function asidePrompt(blocks: Block[], question: string): string {
-  const lines: string[] = [];
-  for (const block of blocks) {
-    if (block.kind === "user") {
-      const clean = peelReply(peelAside(block.text).text).text;
-      const line = oneLine(clean, 500);
-      if (line) lines.push(`Você: ${line}`);
-    } else if (block.kind === "text") {
-      const line = oneLine(block.text, 700);
-      if (line) lines.push(`Agente: ${line}`);
-    }
-  }
-  let transcript = lines.join("\n");
-  if (transcript.length > TRANSCRIPT_CHARS) transcript = `…\n${transcript.slice(transcript.length - TRANSCRIPT_CHARS)}`;
-  const head = transcript
-    ? `[Contexto da conversa em andamento, só para responder a dúvida. Não é um pedido novo.]\n\n${transcript}\n\n`
-    : "";
-  return `${head}${withAside(question)}`;
 }
 
 /** Where the pre-aside copy of a Claude session file is kept. Not a project dir, so it is not a conversation. */

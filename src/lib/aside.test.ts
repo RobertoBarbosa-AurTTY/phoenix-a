@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import type { Block } from "../state/types.js";
-import { asidePrompt, copySessionFile, hasAsides, markOffset, peelAside, restoreFocusFile, snapshotFocus, withAside, withoutAsides, ASIDE_MARK } from "./aside.js";
+import { copySessionFile, hasAsides, markOffset, peelAside, restoreFocusFile, snapshotFocus, withAside, withoutAsides, ASIDE_MARK } from "./aside.js";
 
 const user = (id: string, text: string, aside?: boolean): Block => ({ kind: "user", id, text, ...(aside ? { aside: true } : {}) });
 const text = (id: string, body: string): Block => ({ kind: "text", id, text: body });
@@ -37,17 +37,6 @@ describe("withoutAsides", () => {
   test("an aside in the middle does not take the later focus with it", () => {
     const blocks = [user("u1", "foco"), user("u2", "à parte", true), text("a2", "resposta"), user("u3", "continua")];
     expect(withoutAsides(blocks).map((b) => b.id)).toEqual(["u1", "u3"]);
-  });
-});
-
-describe("asidePrompt", () => {
-  test("shows the conversation and then the question, and tells the model not to change course", () => {
-    const prompt = asidePrompt([user("u1", "estamos na tela de login"), text("a1", "o botão ficou azul")], "qual a cor?");
-    expect(prompt).toContain("Você: estamos na tela de login");
-    expect(prompt).toContain("Agente: o botão ficou azul");
-    expect(prompt).toContain("qual a cor?");
-    expect(prompt).toContain(ASIDE_MARK);
-    expect(prompt.indexOf("login")).toBeLessThan(prompt.indexOf("qual a cor?"));
   });
 });
 

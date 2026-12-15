@@ -2,13 +2,12 @@ import { isAbsolute, relative } from "node:path";
 import { I } from "../ui/icons.js";
 import { linkify } from "../lib/sourceRefs.js";
 import { previewVersion } from "../lib/imagePreview.js";
-import { imageRoots } from "../providers/index.js";
 import { codeBlockRows, copyStore, markdownRows } from "../text/markdown.js";
 import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows, wrapSegs } from "../text/segments.js";
 import type { Theme } from "../theme.js";
 import type { Agent, Block, DiffInfo, FlowBlock, FlowStep, Permission, ReplyRef, Tab, ToolBlock } from "../state/types.js";
 import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
-import { MASCOT_WIDTH, copilotLines, deepseekLines, grokLines, mascotLines } from "./mascot.js";
+import { MASCOT_WIDTH, deepseekLines, mascotLines } from "./mascot.js";
 
 export interface ChatLayout {
   rows: Row[];
@@ -28,7 +27,7 @@ interface Ctx {
   frame: string;
   /** UI frame counter, for the welcome mascot. */
   tick?: number;
-  /** The tab talks to Grok or Copilot: its mark replaces the mascot. */
+  /** The tab talks to DeepSeek: its mark replaces the mascot. */
   agent?: Agent;
   waiting?: string;
   copied?: string;
@@ -55,7 +54,7 @@ export interface ChatOptions {
 }
 
 export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): ChatLayout {
-  const ctx: Ctx = { cols, t, cwd: tab.cwd, imageRoots: imageRoots(tab.cwd, tab.sessionId), waiting: tab.permission?.toolUseId, ...o };
+  const ctx: Ctx = { cols, t, cwd: tab.cwd, imageRoots: [tab.cwd], waiting: tab.permission?.toolUseId, ...o };
   const toolRows = new Map<string, number>();
   if (tab.blocks.length === 0) return { rows: welcomeRows(tab, ctx), toolRows };
 
@@ -763,7 +762,7 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
   };
   return [
     blankRow(),
-    ...(ctx.agent === "grok" ? grokLines(ctx.tick ?? 0) : ctx.agent === "copilot" ? copilotLines(ctx.tick ?? 0) : ctx.agent === "deepseek" ? deepseekLines(ctx.tick ?? 0) : mascotLines(ctx.tick ?? 0)).map((line) =>
+    ...(ctx.agent === "deepseek" ? deepseekLines(ctx.tick ?? 0) : mascotLines(ctx.tick ?? 0)).map((line) =>
       center([{ text: line || " ".repeat(MASCOT_WIDTH), fg: ctx.agent === "deepseek" ? t.blue : ctx.agent ? t.text : t.accent }]),
     ),
     center([{ text: tab.cwd, fg: t.dim }]),
