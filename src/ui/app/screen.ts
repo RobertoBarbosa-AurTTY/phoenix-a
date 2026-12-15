@@ -130,7 +130,6 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
         selected: focus === "chat" ? view.selectedTool : undefined,
         frame: spinner,
         tick: frame,
-        agent: isDeepseekModel(model) || isFreeModel(model) ? "deepseek" : undefined,
         copied: view.copied,
         details: state.details,
         expanded: view.expandedGroups,
