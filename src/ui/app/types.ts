@@ -6,6 +6,7 @@
  */
 import type { Key } from "ink";
 import type { ClaudeSession } from "../../claude/session.js";
+import type { Painel } from "../../lib/painel.js";
 import type { TicketStatus } from "../../lib/tickets.js";
 import type { CodeEdit } from "../../view/codeEdit.js";
 import type * as ed from "../editor.js";
@@ -29,6 +30,8 @@ export type FileEditorBack = "agents" | "tickets" | "flows";
 export type Overlay =
   | { kind: "palette"; query: string; index: number }
   | { kind: "help" }
+  /** ctrl+d: today's usage per backend, computed when it opens. */
+  | { kind: "painel"; data: Painel }
   /** Preview of the code at a stack-trace location. */
   | { kind: "source"; path: string; line: number }
   | { kind: "prompt"; purpose: PromptPurpose; ticket?: number; status?: TicketStatus; title: string; editor: ed.Editor; error?: string; name?: string }

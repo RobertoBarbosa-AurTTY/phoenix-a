@@ -9,6 +9,7 @@ import { expandHome, loadConfig } from "./lib/system.js";
 import { seedAgents } from "./lib/agents.js";
 import { freeQuota } from "./lib/freeQuota.js";
 import { seedFlows } from "./lib/flows.js";
+import { ORCHESTRATOR } from "./providers/models.js";
 import { newTab } from "./state/reducer.js";
 import type { AppState } from "./state/types.js";
 import { App } from "./ui/App.js";
@@ -41,9 +42,9 @@ const config = await loadConfig();
 seedAgents();
 seedFlows();
 const saved = (config.tabs ?? []).filter((d) => d !== cwd && existsSync(d)).slice(0, 8);
-const defaultModel = config.model ?? "sonnet";
-// Each tab gets back the model it had (Claude in one, DeepSeek in another…).
-const tabs = [cwd, ...saved].map((dir) => newTab(dir, config.tabModels?.[dir] ?? defaultModel));
+// phx always runs on DeepClaude: a model saved in the config (sonnet, deepseek…) is not restored.
+const defaultModel = ORCHESTRATOR;
+const tabs = [cwd, ...saved].map((dir) => newTab(dir, defaultModel));
 
 const initial: AppState = {
   tabs,

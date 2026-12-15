@@ -4,6 +4,7 @@ import { withoutAsides } from "../lib/aside.js";
 import type { Agent, AppState, Block, FlowBlock, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
 import { isDeepseekModel } from "../providers/deepseek.js";
+import { ORCHESTRATOR } from "../providers/models.js";
 
 export type Action =
   | { type: "session"; tabId: string; event: SessionEvent; extra?: SessionExtra }
@@ -287,7 +288,7 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
   // DeepSeek runs inside Claude Code, so only the model the session reported tells it apart.
   // (the free model reports SandBase's name, "deepseek/…").
   const agent: Agent | undefined = isDeepseekModel(tab.model) || tab.model?.startsWith("deepseek/") ? "deepseek" : undefined;
-  const by = agent ? { agent } : {};
+  const by = { ...(agent ? { agent } : {}), ...(tab.model ? { model: tab.model } : {}) };
   switch (e.type) {
     case "init":
       return {
@@ -482,6 +483,7 @@ function trackTool(tab: Tab, name: string, input: Record<string, unknown>): Tab 
  * The model a tab talks to: its own choice, else the agent's, else the app default.
  * Every place that needs "which backend is this tab on" must use this, so they agree.
  */
-export function tabModel(tab: Tab, state: Pick<AppState, "defaultModel">, agentModel?: string): string | undefined {
-  return tab.modelOverride ?? agentModel ?? state.defaultModel;
+/** Every tab runs on DeepClaude (the orchestrator): saved, synced or agent models are ignored. */
+export function tabModel(_tab: Tab, _state: Pick<AppState, "defaultModel">, _agentModel?: string): string | undefined {
+  return ORCHESTRATOR;
 }

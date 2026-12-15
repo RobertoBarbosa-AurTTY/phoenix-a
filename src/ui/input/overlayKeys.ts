@@ -40,7 +40,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     return;
   }
   if (key.escape) return setOverlay(null);
-  if (o.kind === "help") return setOverlay(null);
+  if (o.kind === "help" || o.kind === "painel") return setOverlay(null);
 
   if (o.kind === "flows") {
     const list = flows.flows;

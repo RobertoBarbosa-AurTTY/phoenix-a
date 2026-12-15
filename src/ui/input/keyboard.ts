@@ -17,6 +17,7 @@ import { F1, normalizeNewlines } from "../app/keys.js";
 import type { Screen } from "../app/screen.js";
 import * as ed from "../editor.js";
 import { pasteFromClipboard, submit } from "./composer.js";
+import { painelHoje } from "../../lib/painel.js";
 import { overlayKeys } from "./overlayKeys.js";
 import { chatKeys, codeEditKeys, cycleFocus, inputKeys, logsKeys, sidebarKeys } from "./paneKeys.js";
 
@@ -91,6 +92,7 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     if (key.ctrl && input === "l") return logs.streamRef.current ? view.setFocus(focus === "logs" ? "input" : "logs") : void logs.openLogs("");
     if (key.ctrl && input === "t") return ws.cycleTheme();
     if (key.ctrl && input === "n") return ws.newConversation();
+    if (key.ctrl && input === "d") return setOverlay({ kind: "painel", data: painelHoje() });
     // alt+v is the same as ctrl+v: Windows Terminal swallows ctrl+v with an image-only clipboard.
     if ((key.ctrl || key.meta) && input.toLowerCase() === "v" && !tab.permission) return void pasteFromClipboard(ctl);
     if (key.meta && /^[1-9]$/.test(input)) return ws.switchTab(Number(input) - 1);

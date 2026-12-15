@@ -13,6 +13,7 @@ import type { OverlayContext } from "./context.js";
 import { fileEditorRows } from "./fileEditor.js";
 import { flowsRows } from "./flows.js";
 import { modelsRows } from "./models.js";
+import { painelRows } from "./painel.js";
 import { helpRows, paletteRows, promptRows } from "./simple.js";
 import { sourceRows } from "./source.js";
 import { ticketsRows } from "./tickets.js";
@@ -38,6 +39,8 @@ export function overlayRows(o: Overlay, ctx: OverlayContext): Row[] {
       return paletteRows(o, ctx);
     case "prompt":
       return promptRows(o, ctx);
+    case "painel":
+      return painelRows(o.data, ctx);
     case "help":
       return helpRows(ctx);
   }

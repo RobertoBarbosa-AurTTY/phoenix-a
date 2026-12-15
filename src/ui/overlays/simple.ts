@@ -54,6 +54,7 @@ const HELP_KEYS: [string, string][] = [
   ["canto direito", "contexto / à parte"],
   ["pgup / pgdn", "rolar o chat"],
   ["^n", "nova conversa"],
+  ["^d", "consumo de hoje e economia"],
   ["alt+1…9", "trocar de aba"],
   ["^k", "paleta de comandos"],
   ["^g", "agentes (foco, analítico, tutor…)"],

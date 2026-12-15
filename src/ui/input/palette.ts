@@ -1,4 +1,5 @@
 /** The ctrl+k command palette: every action, with its shortcut, filtered by typing. */
+import { painelHoje } from "../../lib/painel.js";
 import { tabModel } from "../../state/reducer.js";
 import { nextEffort } from "../app/commands.js";
 import type { Ctl } from "../app/controller.js";
@@ -29,6 +30,7 @@ export function paletteActions(ctl: Ctl): PaletteAction[] {
     { label: `Trocar tema (atual: ${state.theme})`, detail: "^t", run: ws.cycleTheme },
     { label: state.sidebar ? "Ocultar painel" : "Mostrar painel", detail: "^b", run: () => dispatch({ type: "toggle-sidebar" }) },
     ...state.tabs.map((x, i) => ({ label: `Ir para aba ${i + 1}: ${x.name}`, detail: `alt+${i + 1}`, run: () => ws.switchTab(i) })),
+    { label: "Consumo de hoje e economia", detail: "^d", run: () => view.setOverlay({ kind: "painel", data: painelHoje() }) },
     { label: "Ajuda", detail: "F1", run: () => view.setOverlay({ kind: "help" }) },
     { label: "Sair", detail: "^q", run: ctl.quit },
   ];

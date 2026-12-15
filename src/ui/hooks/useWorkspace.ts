@@ -14,6 +14,7 @@ import { expandHome, saveConfig, shortModel, tildePath } from "../../lib/system.
 import { ticketsDir } from "../../lib/tickets.js";
 import { newTab } from "../../state/reducer.js";
 import { normalizeModelId } from "../../providers/deepseek.js";
+import { ORCHESTRATOR } from "../../providers/models.js";
 import type { Tab } from "../../state/types.js";
 import { themes } from "../../theme.js";
 import { EFFORTS } from "../app/commands.js";
@@ -152,6 +153,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
       return notice("use /deepclaude pro ou /deepclaude flash", "error");
     }
     const next = raw ? normalizeModelId(raw) : state.defaultModel;
+    if (next !== ORCHESTRATOR) return notice("o phx roda só no DeepClaude (orquestrador)", "error");
     // Only this tab changes: the default (what new tabs open with) stays put.
     dispatch({ type: "set-model", tabId: tab.id, model: next });
     stopSession(tab.id);
