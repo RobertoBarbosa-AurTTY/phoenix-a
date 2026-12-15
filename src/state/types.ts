@@ -36,7 +36,7 @@ export type Agent = "deepseek";
 
 export type Block =
   | { kind: "user"; id: string; text: string; at?: number; images?: ImageThumb[]; reply?: ReplyRef; aside?: boolean }
-  | { kind: "text"; id: string; text: string; at?: number; edited?: number[]; agent?: Agent }
+  | { kind: "text"; id: string; text: string; at?: number; edited?: number[]; agent?: Agent; model?: string }
   | {
       kind: "tool";
       id: string;
@@ -52,6 +52,7 @@ export type Block =
       snapshot?: Snapshot;
       undone?: boolean;
       agent?: Agent;
+      model?: string;
     }
   | { kind: "shell"; id: string; command: string; output: string; exitCode: number }
   | { kind: "notice"; id: string; text: string; tone: "info" | "error" }

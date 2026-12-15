@@ -7,7 +7,8 @@ import { type Row, type Seg, blankRow, fit, sanitize, segsWidth, width, wrapRows
 import type { Theme } from "../theme.js";
 import type { Agent, Block, DiffInfo, FlowBlock, FlowStep, Permission, ReplyRef, Tab, ToolBlock } from "../state/types.js";
 import { type CodeEdit, codeEditorRows } from "./codeEdit.js";
-import { MASCOT_WIDTH, deepseekLines, mascotLines } from "./mascot.js";
+import { lumeRows } from "./mascot.js";
+import { shortModel } from "../lib/system.js";
 
 export interface ChatLayout {
   rows: Row[];
@@ -27,8 +28,6 @@ interface Ctx {
   frame: string;
   /** UI frame counter, for the welcome mascot. */
   tick?: number;
-  /** The tab talks to DeepSeek: its mark replaces the mascot. */
-  agent?: Agent;
   waiting?: string;
   copied?: string;
   details: boolean;
@@ -318,9 +317,11 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number, aside = false): Row[
   const first = blocks[0]!;
   const at = blocks.map((b) => (b.kind === "text" ? b.at : b.kind === "tool" && b.startedAt ? b.startedAt : undefined)).find(Boolean);
   const agent = blocks.map((b) => (b.kind === "text" || b.kind === "tool" ? b.agent : undefined)).find(Boolean);
+  const model = blocks.map((b) => (b.kind === "text" || b.kind === "tool" ? b.model : undefined)).find(Boolean);
+  const tag = model ? ` · ${shortModel(model)}` : "";
   const left: Seg[] = agent
-    ? [{ text: ` ${I[agent]} `, fg: t.text }, { text: agent, fg: t.text, bold: true }]
-    : [{ text: " ✻ ", fg: t.accent }, { text: "claude", fg: t.accent, bold: true }];
+    ? [{ text: ` ${I[agent]} `, fg: t.text }, { text: `${agent}${tag}`, fg: t.text, bold: true }]
+    : [{ text: " ✻ ", fg: t.accent }, { text: `claude${tag}`, fg: t.accent, bold: true }];
   if (at) left.push({ text: ` · ${hhmm(at)}`, fg: t.dim });
   if (aside) left.push({ text: " · à parte", fg: t.yellow });
   const right: Seg[] = [];
@@ -762,9 +763,7 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
   };
   return [
     blankRow(),
-    ...(ctx.agent === "deepseek" ? deepseekLines(ctx.tick ?? 0) : mascotLines(ctx.tick ?? 0)).map((line) =>
-      center([{ text: line || " ".repeat(MASCOT_WIDTH), fg: ctx.agent === "deepseek" ? t.blue : ctx.agent ? t.text : t.accent }]),
-    ),
+    ...lumeRows(ctx.tick ?? 0).map((segs) => center(segs)),
     center([{ text: tab.cwd, fg: t.dim }]),
     blankRow(),
     center([{ text: "Escreva uma mensagem e tecle ⏎ para começar.", fg: t.text }]),
