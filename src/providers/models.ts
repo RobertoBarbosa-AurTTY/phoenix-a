@@ -16,14 +16,19 @@ export interface ModelChoice {
   detail: string;
 }
 
+/** The orchestrator: Claude Opus with the routing rule and the deepseek MCP, which hands work to DeepSeek. */
+export const ORCHESTRATOR = "orquestrador";
+
+/**
+ * Only the orchestrator is offered; sonnet, opus, haiku, deepclaude-pro/flash and free still work typed
+ * (/modelo <nome>, /deepclaude pro|flash).
+ */
 export const MODEL_CHOICES: ModelChoice[] = [
-  { id: "sonnet", label: "Sonnet", group: "Claude", detail: "equilibrado · plano Claude" },
-  { id: "opus", label: "Opus", group: "Claude", detail: "o mais capaz · gasta mais do plano" },
-  { id: "haiku", label: "Haiku", group: "Claude", detail: "rápido e econômico" },
-  { id: "deepclaude-pro", label: "DeepClaude Pro", group: "DeepSeek", detail: "V4 Pro no Claude Code · API paga por uso" },
-  { id: "deepclaude-flash", label: "DeepClaude Flash", group: "DeepSeek", detail: "Flash no Claude Code · API paga por uso" },
-  { id: "free", label: "DeepSeek Free", group: "Free", detail: "DeepSeek V4.1 Flash pelo SandBase · grátis" },
+  { id: ORCHESTRATOR, label: "DeepClaude", group: "Claude", detail: "orquestrador: Claude Opus decide, DeepSeek executa (MCP deepseek)" },
 ];
+
+/** What `claude --model` receives for a Claude-backed tab. */
+export const claudeModel = (model: string | undefined) => (model === ORCHESTRATOR ? "opus" : model);
 
 /** Whether `cmd` is an executable in PATH. */
 function inPath(cmd: string): boolean {

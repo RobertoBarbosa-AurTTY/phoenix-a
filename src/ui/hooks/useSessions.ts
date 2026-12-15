@@ -33,6 +33,7 @@ import { TICKETS_PROMPT } from "../../lib/tickets.js";
 import { type SessionExtra, tabModel } from "../../state/reducer.js";
 import { freeModel, isFreeModel, sandbaseEnv, sandbaseKey } from "../../providers/sandbase.js";
 import { deepseekBalance, deepseekCost, deepseekEnv, deepseekKey, deepseekModel, deepseekPeak, isDeepseekModel } from "../../providers/deepseek.js";
+import { claudeModel } from "../../providers/models.js";
 import type { ReplyRef, Tab, ToolBlock } from "../../state/types.js";
 import type { Session } from "../app/types.js";
 import * as ed from "../editor.js";
@@ -100,7 +101,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       const session = new ClaudeSession({
         cwd: target.cwd,
         resume: target.sessionId,
-        model: isDeepseekModel(model) ? deepseekModel(model!) : isFreeModel(model) ? freeModel(model!) : model,
+        model: isDeepseekModel(model) ? deepseekModel(model!) : isFreeModel(model) ? freeModel(model!) : claudeModel(model),
         env: isDeepseekModel(model) && dsKey ? deepseekEnv(model!, dsKey) : isFreeModel(model) && sbKey ? sandbaseEnv(model!, sbKey, app.prune) : undefined,
         effort: agent?.effort ?? app.effort,
         chatMode: target.mode === "chat",
