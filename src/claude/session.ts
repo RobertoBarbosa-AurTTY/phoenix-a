@@ -4,68 +4,12 @@ import readline from "node:readline";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ticketsDir } from "../lib/tickets.js";
-import type { ModelTokens } from "../providers/deepseek.js";
 import { DEEPSEEK_ALLOWED_TOOLS, deepseekMcpServer } from "../providers/orchestrator.js";
 
-/** A content block of an assistant message, as Claude Code reports it. */
-export type ContentBlock =
-  | { type: "text"; text: string }
-  | { type: "thinking"; thinking: string }
-  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-  | { type: string; [key: string]: unknown };
+import { StreamParser, type SessionEvent } from "./streamJson.js";
 
-export interface McpServer {
-  name: string;
-  status: string;
-}
-
-export interface Usage {
-  input_tokens?: number;
-  output_tokens?: number;
-  cache_read_input_tokens?: number;
-  cache_creation_input_tokens?: number;
-}
-
-/** Normalized events the UI consumes; the raw stream-json is handled only here. */
-export type SessionEvent =
-  | { type: "init"; sessionId: string; model: string; mcpServers: McpServer[]; slashCommands: string[] }
-  | { type: "thinking" }
-  | { type: "message-start"; contextTokens: number }
-  | { type: "usage"; usage: Usage }
-  | { type: "text-start"; key: string }
-  | { type: "text-delta"; key: string; text: string }
-  | { type: "tool-start"; id: string; name: string; messageId?: string }
-  | { type: "assistant"; messageId: string; content: ContentBlock[]; streamed: boolean }
-  | { type: "tool-result"; toolUseId: string; text: string; isError: boolean }
-  | {
-      type: "permission";
-      requestId: string;
-      toolName: string;
-      toolUseId: string;
-      input: Record<string, unknown>;
-      description?: string;
-    }
-  | {
-      type: "result";
-      sessionId: string;
-      isError: boolean;
-      text?: string;
-      usage: Usage;
-      contextWindow?: number;
-      /** Tokens per model in this turn only, subagents and background calls included. */
-      turnTokens?: Record<string, ModelTokens>;
-    }
-  | { type: "exit"; code: number | null; error?: string }
-  | { type: "limits"; limits: PlanLimits };
-
-/** Plan usage from Claude Code's rate_limit_event (0–1 utilization; resets in epoch seconds). */
-export interface PlanLimits {
-  session?: number;
-  week?: number;
-  sessionResets?: number;
-  weekResets?: number;
-  at: number;
-}
+export { flattenContent } from "./streamJson.js";
+export type { ContentBlock, McpServer, PlanLimits, SessionEvent, Usage } from "./streamJson.js";
 
 /** A user message: plain text, or text plus images. */
 export type UserContent =
@@ -109,10 +53,8 @@ export type PermissionDecision =
 export class ClaudeSession {
   private proc?: ChildProcessWithoutNullStreams;
   private listeners = new Set<(e: SessionEvent) => void>();
-  private messageId = "";
-  /** Claude Code's `modelUsage` adds up over the whole process: the last totals, to get each turn's share. */
-  private modelTotals: Record<string, ModelTokens> = {};
-  private streamed = new Set<string>();
+  /** The only reader of the stream-json shape (claude/streamJson.ts). */
+  private parser = new StreamParser();
   private stderr = "";
   /** Processes we ended ourselves: their exit is not an error. */
   private stopped = new WeakSet<ChildProcessWithoutNullStreams>();
@@ -253,152 +195,9 @@ export class ClaudeSession {
     for (const l of this.listeners) l(event);
   }
 
-  // The stream-json format is not typed by the CLI, so this reads it defensively.
-  private handle(msg: any): void {
-    // Messages from subagents carry a parent_tool_use_id; only the main thread is shown.
-    if (msg.parent_tool_use_id && msg.type !== "control_request") return;
-
-    switch (msg.type) {
-      case "system":
-        if (msg.subtype === "init") {
-          this.emit({
-            type: "init",
-            sessionId: msg.session_id,
-            model: msg.model ?? "",
-            mcpServers: msg.mcp_servers ?? [],
-            slashCommands: msg.slash_commands ?? [],
-          });
-        } else if (msg.subtype === "thinking_tokens") {
-          this.emit({ type: "thinking" });
-        }
-        return;
-
-      case "stream_event":
-        return this.handleStream(msg.event);
-
-      case "assistant":
-        this.emit({
-          type: "assistant",
-          messageId: msg.message?.id ?? "",
-          content: msg.message?.content ?? [],
-          streamed: this.streamed.has(msg.message?.id),
-        });
-        return;
-
-      case "user": {
-        const content = msg.message?.content;
-        if (!Array.isArray(content)) return;
-        for (const block of content) {
-          if (block.type !== "tool_result") continue;
-          this.emit({
-            type: "tool-result",
-            toolUseId: block.tool_use_id,
-            text: flattenContent(block.content),
-            isError: Boolean(block.is_error),
-          });
-        }
-        return;
-      }
-
-      case "control_request":
-        if (msg.request?.subtype === "can_use_tool") {
-          this.emit({
-            type: "permission",
-            requestId: msg.request_id,
-            toolName: msg.request.tool_name,
-            toolUseId: msg.request.tool_use_id ?? "",
-            input: msg.request.input ?? {},
-            description: msg.request.description,
-          });
-        } else {
-          // Unknown control request: answer so the CLI does not hang.
-          this.write({
-            type: "control_response",
-            response: { subtype: "error", request_id: msg.request_id, error: "unsupported" },
-          });
-        }
-        return;
-
-      case "rate_limit_event": {
-        const w = msg.rate_limit_info?.unifiedWindows ?? {};
-        this.emit({
-          type: "limits",
-          limits: {
-            session: w.five_hour?.utilization,
-            week: w.seven_day?.utilization,
-            sessionResets: w.five_hour?.resetsAt,
-            weekResets: w.seven_day?.resetsAt,
-            at: Date.now(),
-          },
-        });
-        return;
-      }
-
-      case "result": {
-        const totals = (msg.modelUsage ?? {}) as Record<string, ModelTokens & { contextWindow?: number }>;
-        const models = Object.values(totals);
-        const turnTokens: Record<string, ModelTokens> = {};
-        for (const [name, u] of Object.entries(totals)) {
-          const prev = this.modelTotals[name] ?? {};
-          const d = (k: keyof ModelTokens) => Math.max(0, (u[k] ?? 0) - (prev[k] ?? 0));
-          turnTokens[name] = { inputTokens: d("inputTokens"), outputTokens: d("outputTokens"), cacheReadInputTokens: d("cacheReadInputTokens"), cacheCreationInputTokens: d("cacheCreationInputTokens") };
-        }
-        this.modelTotals = totals;
-        this.emit({
-          type: "result",
-          sessionId: msg.session_id,
-          isError: Boolean(msg.is_error),
-          text: typeof msg.result === "string" ? msg.result : undefined,
-          usage: msg.usage ?? {},
-          contextWindow: models.find((m) => m.contextWindow)?.contextWindow,
-          turnTokens,
-        });
-        return;
-      }
-    }
+  private handle(msg: unknown): void {
+    const { events, reply } = this.parser.parse(msg);
+    if (reply) this.write(reply);
+    for (const e of events) this.emit(e);
   }
-
-  private handleStream(ev: any): void {
-    switch (ev?.type) {
-      case "message_start": {
-        this.messageId = ev.message?.id ?? "";
-        const u: Usage = ev.message?.usage ?? {};
-        const contextTokens =
-          (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-        this.emit({ type: "message-start", contextTokens });
-        return;
-      }
-      case "content_block_start": {
-        const block = ev.content_block;
-        if (block?.type === "text") {
-          this.streamed.add(this.messageId);
-          this.emit({ type: "text-start", key: `${this.messageId}:${ev.index}` });
-        } else if (block?.type === "tool_use") {
-          this.emit({ type: "tool-start", id: block.id, name: block.name, messageId: this.messageId });
-        } else if (block?.type === "thinking") {
-          this.emit({ type: "thinking" });
-        }
-        return;
-      }
-      // Usage of each API call, so the token counters move during long agent turns.
-      case "message_delta":
-        if (ev.usage) this.emit({ type: "usage", usage: ev.usage });
-        return;
-      case "content_block_delta":
-        if (ev.delta?.type === "text_delta") {
-          this.emit({ type: "text-delta", key: `${this.messageId}:${ev.index}`, text: ev.delta.text });
-        }
-        return;
-    }
-  }
-}
-
-export function flattenContent(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    return content
-      .map((c: any) => (c?.type === "text" ? c.text : c?.type === "image" ? "[imagem]" : ""))
-      .join("\n");
-  }
-  return "";
 }
