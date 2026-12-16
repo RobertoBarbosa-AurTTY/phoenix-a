@@ -33,7 +33,8 @@ import { TICKETS_PROMPT } from "../../lib/tickets.js";
 import { type SessionExtra, tabModel } from "../../state/reducer.js";
 import { freeModel, isFreeModel, sandbaseEnv, sandbaseKey } from "../../providers/sandbase.js";
 import { deepseekBalance, deepseekCost, deepseekEnv, deepseekKey, deepseekModel, deepseekPeak, isDeepseekModel } from "../../providers/deepseek.js";
-import { claudeModel } from "../../providers/models.js";
+import { ORCHESTRATOR, claudeModel } from "../../providers/models.js";
+import { ORCHESTRATOR_PROMPT, deepseekMcpServer } from "../../providers/orchestrator.js";
 import type { ReplyRef, Tab, ToolBlock } from "../../state/types.js";
 import type { Session } from "../app/types.js";
 import * as ed from "../editor.js";
@@ -98,6 +99,8 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       const model = tabModel(target, app, agent?.model);
       const dsKey = isDeepseekModel(model) ? deepseekKey() : undefined;
       const sbKey = isFreeModel(model) ? sandbaseKey() : undefined;
+      // The routing rule only makes sense when the deepseek MCP can start (it needs Deno).
+      const orchestrated = model === ORCHESTRATOR && deepseekMcpServer() !== undefined;
       const session = new ClaudeSession({
         cwd: target.cwd,
         resume: target.sessionId,
@@ -113,9 +116,11 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
             ? `The model answering here is ${isFreeModel(model) ? `${freeModel(model!)} (through SandBase)` : `DeepSeek ${deepseekModel(model!)}`}, not Claude. If asked who or what you are, say so.`
             : "",
           isFreeModel(model) ? "Subagents are off on this model: do not call Agent or Task. Do the work in this session." : "",
+          orchestrated ? ORCHESTRATOR_PROMPT : "",
           flowsPrompt(loadFlows(target.cwd), machineName()),
         ].filter(Boolean).join("\n\n"),
         tickets: app.tickets,
+        deepseekMcp: orchestrated,
         protectSecrets: app.redact,
         noSubagents: isFreeModel(model),
       });

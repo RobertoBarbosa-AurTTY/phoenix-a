@@ -5,6 +5,7 @@ import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ticketsDir } from "../lib/tickets.js";
 import type { ModelTokens } from "../providers/deepseek.js";
+import { DEEPSEEK_ALLOWED_TOOLS, deepseekMcpServer } from "../providers/orchestrator.js";
 
 /** A content block of an assistant message, as Claude Code reports it. */
 export type ContentBlock =
@@ -83,6 +84,8 @@ export interface SessionOptions {
   protectSecrets?: boolean;
   /** Start the tickets MCP server so Claude records demands in the vault. */
   tickets?: boolean;
+  /** Start the deepseek MCP (mcp/deepseek.ts), through which the orchestrator hands work to DeepSeek. */
+  deepseekMcp?: boolean;
   /** Deny the Agent and Task tools, so this session cannot spawn a subagent. */
   noSubagents?: boolean;
   /** Environment for `claude` (e.g. pointing it at DeepSeek); default: ours. */
@@ -190,10 +193,20 @@ export class ClaudeSession {
     // the per-machine sections (cwd, env, git status) move to the first user message,
     // and the system prompt is recorded once and resent verbatim on every turn and resume.
     args.push("--exclude-dynamic-system-prompt-sections", "--system-prompt-snapshot", "on");
+    // One flag each: a second --mcp-config or --allowedTools would replace the first.
+    const mcpServers: Record<string, unknown> = {};
+    const allowed: string[] = [];
     if (this.options.tickets) {
-      const server = { command: process.execPath, args: ["run", TICKETS_SERVER], env: { CTUI_PROJECT: basename(cwd), CTUI_TICKETS: ticketsDir() } };
-      args.push("--mcp-config", JSON.stringify({ mcpServers: { tickets: server } }), "--allowedTools", ...TICKET_TOOLS);
+      mcpServers.tickets = { command: process.execPath, args: ["run", TICKETS_SERVER], env: { CTUI_PROJECT: basename(cwd), CTUI_TICKETS: ticketsDir() } };
+      allowed.push(...TICKET_TOOLS);
     }
+    const deepseek = this.options.deepseekMcp ? deepseekMcpServer() : undefined;
+    if (deepseek) {
+      mcpServers.deepseek = deepseek;
+      allowed.push(...DEEPSEEK_ALLOWED_TOOLS);
+    }
+    if (Object.keys(mcpServers).length) args.push("--mcp-config", JSON.stringify({ mcpServers }));
+    if (allowed.length) args.push("--allowedTools", ...allowed);
     // One flag: a second --disallowedTools would replace the first.
     const denied: string[] = [];
     if (this.options.protectSecrets) denied.push("Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Read(**/.env.*)");

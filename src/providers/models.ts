@@ -31,7 +31,7 @@ export const MODEL_CHOICES: ModelChoice[] = [
 export const claudeModel = (model: string | undefined) => (model === ORCHESTRATOR ? "opus" : model);
 
 /** Whether `cmd` is an executable in PATH. */
-function inPath(cmd: string): boolean {
+export function inPath(cmd: string): boolean {
   return (process.env.PATH ?? "").split(delimiter).some((dir) => {
     try {
       accessSync(join(dir, cmd), constants.X_OK);
