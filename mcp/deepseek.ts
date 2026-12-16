@@ -16,7 +16,8 @@ import { mascarar } from "./triagem.ts";
 const HOME = Deno.env.get("HOME")!;
 const CONFIG = join(HOME, ".config/phoenix-a");
 const CACHE = join(HOME, ".cache/deepseek");
-const USO = join(CACHE, "uso.jsonl"); // uma linha por chamada: em, chave (A, B ou pago), status, tokens e custo; lido pelo ctrl+d do Phoenix A
+const USO = join(CACHE, "uso.jsonl"); // uma linha por chamada: em, chave (A, B ou pago), status, tokens, custo, duração e o pedido mascarado; lido pelo ctrl+d e pelo /rastro do Phoenix A
+const DELEGACOES = join(CACHE, "delegacoes.jsonl"); // um evento por linha do ciclo de cada delegação (criada, aplicada, descartada); lido pelo ctrl+d
 const API = "https://api.sandbase.ai/v1/messages";
 const MODELO = Deno.env.get("DEEPSEEK_MCP_MODELO") ?? "deepseek/deepseek-v4.1-flash:free";
 const LIMITE = 200;
@@ -52,29 +53,57 @@ const zeraAs = () => {
 
 type Tokens = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
 
-async function registrar(c: Chave | "pago", status: number, u: Tokens = {}, extra: { modelo?: string; custo?: number } = {}) {
+/** Quanto do pedido (já mascarado) fica no registro de uso, para o /rastro mostrar o que foi pedido. */
+const PEDIDO_NO_LOG = 300;
+
+async function registrar(
+  c: Chave | "pago",
+  status: number,
+  u: Tokens = {},
+  extra: { modelo?: string; custo?: number; pedido?: string; ms?: number; id?: string } = {},
+) {
   await Deno.mkdir(CACHE, { recursive: true });
+  const { pedido, ...resto } = extra;
   const linha = {
-    em: new Date().toISOString(), chave: c, status, ...extra,
+    em: new Date().toISOString(), chave: c, status, ...resto, ...(pedido ? { pedido: pedido.slice(0, PEDIDO_NO_LOG) } : {}),
     tokens_in: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), tokens_out: u.output_tokens ?? 0, cache_read: u.cache_read_input_tokens ?? 0,
   };
   await Deno.writeTextFile(USO, JSON.stringify(linha) + "\n", { append: true });
 }
 
+type EventoDelegacao = {
+  id: string;
+  evento: "criada" | "vazia" | "falhou" | "aplicada" | "descartada";
+  nivel?: "flash" | "pro";
+  projeto?: string;
+  /** Código de saída do teste rodado por este MCP; ausente quando nenhum teste foi informado. */
+  teste?: number;
+  turnos?: number;
+  custo?: number;
+  arquivos?: number;
+};
+
+async function registrarDelegacao(e: EventoDelegacao) {
+  await Deno.mkdir(CACHE, { recursive: true });
+  await Deno.writeTextFile(DELEGACOES, JSON.stringify({ em: new Date().toISOString(), ...e }) + "\n", { append: true });
+}
+
 async function chamar(c: Chave, sistema: string, pedido: string, maxTokens: number): Promise<string> {
   if ((await usadas(c)) >= LIMITE) throw new Error(`cota da chave ${c} esgotada (${LIMITE}/${LIMITE}); zera às ${zeraAs()}`);
   const k = chave(c);
+  const t0 = Date.now();
   const r = await fetch(API, {
     method: "POST",
     headers: { "x-api-key": k, Authorization: `Bearer ${k}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({ model: MODELO, max_tokens: maxTokens, system: sistema, messages: [{ role: "user", content: pedido }] }),
     signal: AbortSignal.timeout(180_000),
   });
-  if (!r.ok) await registrar(c, r.status).catch((e) => console.error(e));
+  const traco = () => ({ modelo: MODELO, pedido, ms: Date.now() - t0 });
+  if (!r.ok) await registrar(c, r.status, {}, traco()).catch((e) => console.error(e));
   if (r.status === 429) throw new Error(`SandBase recusou por cota/ritmo (429) na chave ${c}; a cota diária zera às ${zeraAs()}`);
   if (!r.ok) throw new Error(`SandBase ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const d = await r.json().catch(() => ({}));
-  await registrar(c, r.status, d.usage).catch((e) => console.error(e));
+  await registrar(c, r.status, d.usage, traco()).catch((e) => console.error(e));
   return (d.content ?? []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("").trim();
 }
 
@@ -273,6 +302,8 @@ server.registerTool(
     const raiz = top.saida;
     const sub = diretorio.slice(raiz.length).replace(/^\/+/, "");
     const id = `${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+    const projeto = raiz.split("/").pop() ?? raiz;
+    const t0 = Date.now();
     let copia = "";
     try {
       const prep = await prepararCopia(raiz, id);
@@ -312,18 +343,21 @@ server.registerTool(
         d = JSON.parse(bruto);
       } catch {
         const erro = dec(out.stderr).slice(-800) || bruto.slice(-800);
+        await registrarDelegacao({ id, evento: "falhou", nivel: n, projeto }).catch((e) => console.error(e));
         return { ...resposta(`erro: o DeepClaude não terminou (código ${out.code}).\n${erro}\nNada mudou na pasta do usuário.`), isError: true };
       }
       const u = d.usage ?? {};
       const p = PRECO[n];
       const custo = ((u.cache_read_input_tokens ?? 0) * p.hit + ((u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)) * p.miss +
         (u.output_tokens ?? 0) * p.out) / 1e6;
-      await registrar("pago", out.code === 0 ? 200 : out.code, u, { modelo: NIVEL[n], custo }).catch((e) => console.error(e));
+      await registrar("pago", out.code === 0 ? 200 : out.code, u, { modelo: NIVEL[n], custo, id, pedido: mascarar(tarefa, raiz), ms: Date.now() - t0 }).catch((e) => console.error(e));
 
       // A prova: o teste roda aqui, fora do executor, e o que vale é o código de saída.
       let prova = "Sem prova: nenhum comando de teste foi informado. Rode um teste antes de aplicar.";
+      let codigoTeste: number | undefined;
       if (teste) {
         const t = await rodarTeste(ondeTrabalha, naCopia(teste));
+        codigoTeste = t.codigo;
         prova = t.codigo === 0
           ? `Teste rodado por este MCP: \`${teste}\` → código 0 ✓ (${t.segundos} s)\n${ultimas(t.saida, 5)}`
           : `Teste rodado por este MCP: \`${teste}\` → código ${t.codigo} ✗ FALHOU (${t.segundos} s)\n${ultimas(t.saida, 40)}`;
@@ -334,7 +368,12 @@ server.registerTool(
       const patch = (await gitCmd(copia, "diff", "--cached", "--binary", prep.base)).saida;
       const stat = await git(copia, "diff", "--cached", "--stat", prep.base);
       const cabecalho = `${d.result ?? "(sem texto)"}\n\n— DeepClaude ${n} · ${d.num_turns ?? "?"} turnos · ~US$ ${custo.toFixed(4)} (preço de pico)\n\n${prova}`;
-      if (!patch) return resposta(`${cabecalho}\n\nO executor não mudou nenhum arquivo. Nada a aplicar.`);
+      const arquivos = stat ? stat.split("\n").length - 1 : 0; // a última linha do --stat é o resumo
+      if (!patch) {
+        await registrarDelegacao({ id, evento: "vazia", nivel: n, projeto, teste: codigoTeste, turnos: d.num_turns, custo }).catch((e) => console.error(e));
+        return resposta(`${cabecalho}\n\nO executor não mudou nenhum arquivo. Nada a aplicar.`);
+      }
+      await registrarDelegacao({ id, evento: "criada", nivel: n, projeto, teste: codigoTeste, turnos: d.num_turns, custo, arquivos }).catch((e) => console.error(e));
 
       await Deno.mkdir(PATCHES, { recursive: true });
       const arquivo = join(PATCHES, `${id}.patch`);
@@ -375,6 +414,7 @@ server.registerTool(
     }
     await Deno.remove(arquivo).catch(() => {});
     await Deno.remove(join(PATCHES, `${id}.json`)).catch(() => {});
+    await registrarDelegacao({ id, evento: "aplicada" }).catch((e) => console.error(e));
     return resposta(`Patch ${id} aplicado em ${meta.raiz}:\n${await git(meta.raiz, "diff", "--stat")}\nPara desfazer, o usuário pode usar git diff/git restore nesses arquivos.`);
   },
 );
@@ -386,8 +426,10 @@ server.registerTool(
     inputSchema: { id: idValido },
   },
   async ({ id }) => {
+    const existia = await Deno.stat(join(PATCHES, `${id}.json`)).then(() => true, () => false);
     await Deno.remove(join(PATCHES, `${id}.patch`)).catch(() => {});
     await Deno.remove(join(PATCHES, `${id}.json`)).catch(() => {});
+    if (existia) await registrarDelegacao({ id, evento: "descartada" }).catch((e) => console.error(e));
     return resposta(`Patch ${id} descartado.`);
   },
 );

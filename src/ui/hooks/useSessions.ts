@@ -21,6 +21,7 @@ import { loadAgents } from "../../lib/agents.js";
 import { flowsPrompt, loadFlows } from "../../lib/flows.js";
 import { machineName } from "../../lib/sync.js";
 import { FREE_DAILY_LIMIT, FREE_WARN_AT, freeQuota, freeResetLabel, subscribeFreeQuota } from "../../lib/freeQuota.js";
+import { recordTrace } from "../../lib/trace.js";
 import { recordUsage } from "../../lib/usage.js";
 import type { ImageAttachment } from "../../lib/image.js";
 import { notify } from "../../lib/notify.js";
@@ -152,6 +153,8 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   /** Sends a message: queued context first, secrets masked, images as content blocks. */
   /** When each tab's current turn started, for the usage history (/gastos). */
   const turnStart = useRef(new Map<string, number>());
+  /** What each tab asked in its current turn, and how many tools the answer used, for the call trace (/rastro). */
+  const turnTrace = useRef(new Map<string, { prompt: string; tools: number }>());
   /** A send that is still preparing (cutting asides out of the file) and has not marked the tab busy yet. */
   const inflight = useRef(new Set<string>());
 
@@ -232,6 +235,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
         ]
       : full;
     turnStart.current.set(current.id, Date.now());
+    turnTrace.current.set(current.id, { prompt: text, tools: 0 });
     getSession(current).send(content);
   }
 
@@ -338,6 +342,10 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
         if (path) (extra.snapshots ??= {})[tu.id] = { path, before: readOrNull(path) };
       }
     }
+    if (event.type === "tool-start") {
+      const t = turnTrace.current.get(tabId);
+      if (t) t.tools++;
+    }
     if (event.type === "tool-result" && !event.isError) {
       const tool = current.blocks.find((b): b is ToolBlock => b.kind === "tool" && b.id === event.toolUseId);
       if (tool?.snapshot) extra.after = { [tool.id]: readOrNull(tool.snapshot.path) };
@@ -377,13 +385,14 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     turnStart.current.delete(target.id);
     const model = tabModel(target, stateRef.current);
     const provider = isDeepseekModel(model) ? "deepseek" : isFreeModel(model) ? "free" : "claude";
+    const traced = turnTrace.current.get(target.id);
+    turnTrace.current.delete(target.id);
     const per = Object.values(event.turnTokens ?? {});
     const sum = (k: "inputTokens" | "outputTokens" | "cacheReadInputTokens") => per.reduce((n, t) => n + (t[k] ?? 0), 0);
     const tokensIn = per.length ? sum("inputTokens") : (event.usage.input_tokens ?? 0);
     const tokensOut = per.length ? sum("outputTokens") : (event.usage.output_tokens ?? 0);
     const cacheRead = per.length ? sum("cacheReadInputTokens") : (event.usage.cache_read_input_tokens ?? 0);
-    recordUsage({
-      machine: machineName(),
+    const row = {
       project: target.name,
       // The real Claude model (sonnet/opus), so the panel prices the orchestrator right.
       model: (provider === "claude" ? claudeModel(model) : model) ?? "claude",
@@ -394,7 +403,9 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       cost_usd: provider === "deepseek" && event.turnTokens ? deepseekCost(event.turnTokens) : provider === "free" ? 0 : null,
       duration_ms: started ? Date.now() - started : 0,
       ok: !event.isError,
-    });
+    };
+    recordUsage({ machine: machineName(), ...row });
+    if (traced) recordTrace({ ...row, prompt: traced.prompt, answer: event.text ?? "", tools: traced.tools, cwd: target.cwd });
   }
 
   // ---- effects

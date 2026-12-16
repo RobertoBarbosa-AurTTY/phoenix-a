@@ -10,7 +10,7 @@ import { nextEffort } from "../app/commands.js";
 import type { Ctl } from "../app/controller.js";
 import * as ed from "../editor.js";
 import { openModels } from "./models.js";
-import { showUsage } from "./gastos.js";
+import { showTrace, showUsage } from "./gastos.js";
 import { runRequest } from "./req.js";
 import { deepseekReport } from "./actions.js";
 import { isDeepseekModel } from "../../providers/deepseek.js";
@@ -26,6 +26,9 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
       return true;
     case "gastos":
       showUsage(ctl, arg);
+      return true;
+    case "rastro":
+      showTrace(ctl, arg);
       return true;
     case "sync":
     case "sincronizar":

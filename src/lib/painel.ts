@@ -6,6 +6,7 @@
  * - ~/.cache/deepseek/uso.jsonl (mcp/deepseek.ts): one line per call of the MCP, keys A/B (free)
  *   and "pago" (delegar_codigo). Older lines have no tokens; they count as calls only.
  * - free-quota.json (lib/freeQuota.ts): requests of the `free` tabs on key A, per UTC day.
+ * - ~/.cache/deepseek/delegacoes.jsonl (lib/delegacoes.ts): the lifecycle of each delegar_codigo patch.
  *
  * "Economia" prices the DeepSeek and free tokens as if Claude Opus 5.5 had done the work
  * through the API, minus what DeepSeek really charged. Claude itself is billed by the plan;
@@ -14,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { type DelegacaoEvento, type DelegacaoResumo, readDelegacoes, resumirDelegacoes } from "./delegacoes.js";
 import { FREE_DAILY_LIMIT, freeQuota, freeResetLabel, utcDay } from "./freeQuota.js";
 import { readUsage } from "./usage.js";
 import type { UsageRow } from "./syncStore.js";
@@ -72,6 +74,8 @@ export interface Painel {
   /** DeepSeek + free priced as Claude Opus, minus what DeepSeek charged. */
   savedUsd: number;
   freeReset: string;
+  /** Scorecard of delegar_codigo: today and the last 30 days (a single day is too small a sample). */
+  delegacoes: { hoje: DelegacaoResumo; dias30: DelegacaoResumo };
 }
 
 export function readMcpUsage(file = mcpUsageFile): McpLine[] {
@@ -96,7 +100,7 @@ export function readMcpUsage(file = mcpUsageFile): McpLine[] {
 const localDayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Pure: tests feed rows directly. `freeTabsUtc` is the key-A count of the free tabs for the UTC day. */
-export function buildPainel(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: number, now = new Date()): Painel {
+export function buildPainel(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: number, now = new Date(), delegacoes: DelegacaoEvento[] = []): Painel {
   const today = localDayKey(now);
   const todayUtc = utcDay(now);
   const isToday = (iso: string) => localDayKey(new Date(iso)) === today;
@@ -137,10 +141,21 @@ export function buildPainel(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: numbe
 
   const paidUsd = deepseek.paid ?? 0;
   const savedUsd = deepseek.claudeEquiv + freeA.claudeEquiv + freeB.claudeEquiv - paidUsd;
-  return { day: today, lines: [claude, deepseek, freeA, freeB], paidUsd, savedUsd, freeReset: freeResetLabel(now) };
+  const startOfToday = new Date(now);
+  startOfToday.setHours(0, 0, 0, 0);
+  const since30 = new Date(startOfToday);
+  since30.setDate(since30.getDate() - 29);
+  return {
+    day: today,
+    lines: [claude, deepseek, freeA, freeB],
+    paidUsd,
+    savedUsd,
+    freeReset: freeResetLabel(now),
+    delegacoes: { hoje: resumirDelegacoes(delegacoes, startOfToday), dias30: resumirDelegacoes(delegacoes, since30) },
+  };
 }
 
 /** Today's panel from the files of this machine. */
 export function painelHoje(now = new Date()): Painel {
-  return buildPainel(readUsage(), readMcpUsage(), freeQuota(now).total, now);
+  return buildPainel(readUsage(), readMcpUsage(), freeQuota(now).total, now, readDelegacoes());
 }
