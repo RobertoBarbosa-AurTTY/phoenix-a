@@ -344,7 +344,10 @@ function groupRow(blocks: Block[], action: string, open: boolean, ctx: Ctx): Row
   const { t } = ctx;
   const tools = blocks.filter((b): b is ToolBlock => b.kind === "tool");
   const counts = new Map<string, number>();
-  for (const b of tools) counts.set(b.name, (counts.get(b.name) ?? 0) + 1);
+  for (const b of tools) {
+    const label = isDeepseekTool(b.name) ? `⇄ DeepSeek ${deepseekToolLabel(b.name)}` : b.name;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
   const summary = [...counts].map(([name, n]) => (n > 1 ? `${name} ×${n}` : name)).join(" · ");
   const running = tools.find((b) => b.status === "running");
   const errors = tools.filter((b) => b.status === "error").length;
@@ -353,6 +356,7 @@ function groupRow(blocks: Block[], action: string, open: boolean, ctx: Ctx): Row
 
   let meta: Seg[];
   if (running && running.id === ctx.waiting) meta = rightMeta(`${I.alert} aguardando permissão`, t.yellow);
+  else if (running && isDeepseekTool(running.name)) meta = rightMeta(`${ctx.frame} DeepSeek trabalhando…`, t.green);
   else if (running) meta = rightMeta(`${ctx.frame} ${running.name}…`, t.yellow);
   else {
     const started = tools.map((b) => b.startedAt).filter((n) => n > 0);
@@ -548,7 +552,9 @@ function toolRows(b: ToolBlock, ctx: Ctx): Row[] {
     action: `tool:${b.id}`,
     segs: [
       { text: ` ${arrow} `, fg: selected ? t.accent : t.purple },
-      { text: b.name, fg: t.purple },
+      ...(isDeepseekTool(b.name)
+        ? [{ text: `⇄ DeepSeek · ${deepseekToolLabel(b.name)}`, fg: t.green, bold: true }]
+        : [{ text: b.name, fg: t.purple }]),
       { text: "  " },
       { text: toolSummary(b, ctx.cwd), fg: t.text },
       ...toolMeta(b, ctx),
@@ -609,10 +615,22 @@ function toolSummary(b: ToolBlock, cwd: string): string {
   return sanitize(str(first)).split("\n")[0] ?? "";
 }
 
+/** Calls the orchestrator makes through the deepseek MCP: the work is being done by DeepSeek, not by Claude. */
+const isDeepseekTool = (name: string) => name.startsWith("mcp__deepseek__");
+
+const DEEPSEEK_LABELS: Record<string, string> = {
+  resumir_documentar: "documentando",
+  extrair: "extraindo",
+  delegar_codigo: "escrevendo código",
+  aplicar_delegacao: "aplicando patch",
+  descartar_delegacao: "descartando patch",
+};
+const deepseekToolLabel = (name: string) => DEEPSEEK_LABELS[name.slice("mcp__deepseek__".length)] ?? name.slice("mcp__deepseek__".length);
+
 function toolMeta(b: ToolBlock, ctx: Ctx): Seg[] {
   const { t } = ctx;
   if (b.status === "running" && ctx.waiting === b.id) return rightMeta(`${I.alert} aguardando permissão`, t.yellow);
-  if (b.status === "running") return rightMeta(`${ctx.frame} executando`, t.yellow);
+  if (b.status === "running") return rightMeta(isDeepseekTool(b.name) ? `${ctx.frame} DeepSeek trabalhando…` : `${ctx.frame} executando`, isDeepseekTool(b.name) ? t.green : t.yellow);
   if (b.status === "denied") return rightMeta("⊘ negado", t.red);
   if (b.status === "error") return rightMeta(`${I.error} erro · ⏎ ${b.expanded ? "recolher" : "expandir"}`, t.red);
   const hint = b.expanded ? "⏎ recolher" : "⏎ expandir";
@@ -763,7 +781,7 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
   };
   return [
     blankRow(),
-    ...lumeRows(ctx.tick ?? 0).map((segs) => center(segs)),
+    ...lumeRows(ctx.tick ?? 0, cols - 4).map((segs) => center(segs)),
     center([{ text: tab.cwd, fg: t.dim }]),
     blankRow(),
     center([{ text: "Escreva uma mensagem e tecle ⏎ para começar.", fg: t.text }]),

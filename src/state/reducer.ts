@@ -226,15 +226,11 @@ function tabReducer(tab: Tab, action: Action): Tab {
         foldedBrief: undefined,
         contextFiles: tab.contextFiles.filter((f) => f === "CLAUDE.md"),
       };
-    case "roll-session":
-      return {
-        ...tab,
-        sessionId: undefined,
-        contextUsed: 0,
-        foldedAt: tab.blocks.at(-1)?.id,
-        foldedBrief: action.brief,
-        blocks: [...tab.blocks, { kind: "notice", id: nextId(), text: action.notice, tone: "info" }],
-      };
+    case "roll-session": {
+      // The old transcript is gone from the screen: the model only gets the brief, so the chat shows the same.
+      const notice: Block = { kind: "notice", id: nextId(), text: action.notice, tone: "info" };
+      return { ...tab, sessionId: undefined, contextUsed: 0, foldedAt: notice.id, foldedBrief: action.brief, blocks: [notice] };
+    }
     case "toggle-tool":
       return mapTool(tab, action.toolId, (b) => ({ ...b, expanded: !b.expanded }));
     case "permission-done": {
