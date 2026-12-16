@@ -150,7 +150,11 @@ stale information.
   MCP (`mcp/deepseek.ts`, run with Deno) and a routing rule appended to the system prompt. phx
   wires both into the session itself (one `--mcp-config` shared with the tickets MCP), so it works
   the same on every machine. The text-only tools run without asking; `delegar_codigo` asks. Without
-  Deno the orchestrator runs as plain Opus.
+  Deno the orchestrator runs as plain Claude.
+  `delegar_codigo` never touches the user's folder: the executor works in a git worktree under
+  `~/.cache/deepseek/trabalho/` made from the current state (uncommitted and untracked files
+  included, `node_modules`/`.venv` linked), the MCP runs `teste` there itself and keeps the result as
+  `~/.cache/deepseek/patches/<id>.patch`; `aplicar_delegacao` (asks) applies it with `git apply`.
 - **Model picker** (`/modelo`, the palette, or a click on the model in the status bar):
   `providers/models.ts` lists the choices and checks whether each backend can run;
   `ui/input/models.ts` opens it and applies a choice; "outro…" accepts any model name.

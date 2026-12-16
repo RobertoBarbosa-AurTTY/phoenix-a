@@ -4,8 +4,9 @@
 // Cada chave do SandBase free tem 200 requisições por dia UTC; a chave A é a mesma das abas `free` do Phoenix A,
 // então a cota dela é dividida com elas (o SandBase recusa com 429 quando acaba).
 // Os arquivos são lidos aqui, fora do Claude, e tudo que sai da máquina passa pelo mascarar() do triagem.
-// - delegar_codigo: roda o DeepClaude (claude -p no DeepSeek pago) para editar código bem delimitado, sem commit/push.
-// Uso: deno run --node-modules-dir=none --allow-net=api.sandbase.ai --allow-read --allow-write=~/.cache/deepseek --allow-env --allow-run=claude,git mcp/deepseek.ts
+// - delegar_codigo: roda o DeepClaude (claude -p no DeepSeek pago) numa cópia do repositório (git worktree), roda o teste
+//   e devolve um patch; aplicar_delegacao / descartar_delegacao decidem se ele entra na pasta do usuário.
+// Uso: deno run --node-modules-dir=none --allow-net=api.sandbase.ai --allow-read --allow-write=~/.cache/deepseek --allow-env --allow-run=claude,git,sh mcp/deepseek.ts
 import { McpServer } from "npm:@modelcontextprotocol/sdk@1.17.4/server/mcp.js";
 import { StdioServerTransport } from "npm:@modelcontextprotocol/sdk@1.17.4/server/stdio.js";
 import { z } from "npm:zod@3.25.76";
@@ -148,7 +149,10 @@ server.registerTool(
   ferramenta("B", SISTEMA_B),
 );
 
-// ---------- delegar_codigo: DeepClaude (Claude Code rodando no DeepSeek pago) edita o repositório ----------
+// ---------- delegar_codigo: DeepClaude (Claude Code rodando no DeepSeek pago) edita uma CÓPIA do repositório ----------
+// O executor trabalha numa git worktree temporária que parte do estado atual da pasta (com as mudanças não
+// commitadas e os arquivos novos). Este MCP roda o teste lá, ele mesmo, e guarda o resultado como patch:
+// a pasta do usuário só muda quando o orquestrador chama aplicar_delegacao.
 
 const DEEPSEEK_API = "https://api.deepseek.com/anthropic";
 const NIVEL = { flash: "deepseek-flash", pro: "deepseek-v4-pro" } as const;
@@ -169,13 +173,74 @@ const NEGADAS = [
 const EXECUTOR =
   "Você é um EXECUTOR chamado pelo orquestrador (outro agente), que já combinou esta tarefa com o usuário. " +
   "Aplique a mudança pedida direto, sem pedir confirmação: não há humano lendo esta sessão. " +
-  "Mexa só no que a tarefa pede, rode o teste ou a checagem indicada e termine com: arquivos alterados, " +
-  "resultado do teste e qualquer dúvida ou risco. Se a tarefa exigir decisão de arquitetura ou regra de negócio " +
+  "Trabalhe só dentro do diretório atual. Mexa só no que a tarefa pede, rode o teste ou a checagem indicada e termine com: " +
+  "arquivos alterados, resultado do teste e qualquer dúvida ou risco. Se a tarefa exigir decisão de arquitetura ou regra de negócio " +
   "que não está descrita, NÃO invente: pare e explique o que falta. Não faça commit nem push.";
 
-async function git(cwd: string, ...args: string[]): Promise<string> {
-  const r = await new Deno.Command("git", { args, cwd, stdout: "piped", stderr: "null" }).output().catch(() => undefined);
-  return r?.success ? new TextDecoder().decode(r.stdout).trim() : "";
+const TRABALHO = join(CACHE, "trabalho"); // worktrees temporárias, uma por delegação
+const PATCHES = join(CACHE, "patches"); // <id>.patch + <id>.json, até serem aplicados ou descartados
+// Dependências instaladas que o git não versiona: na worktree viram links para as do repositório, para o teste rodar.
+const DEPENDENCIAS = ["node_modules", ".venv", "venv", "vendor"];
+const DIFF_NA_RESPOSTA = 30_000; // diff maior que isso fica só no arquivo do patch
+const dec = (b: Uint8Array) => new TextDecoder().decode(b);
+
+async function gitCmd(cwd: string, ...args: string[]): Promise<{ ok: boolean; saida: string; erro: string }> {
+  const r = await new Deno.Command("git", { args, cwd, stdout: "piped", stderr: "piped" }).output().catch(() => undefined);
+  return { ok: !!r?.success, saida: r ? dec(r.stdout).trim() : "", erro: r ? dec(r.stderr).trim() : "git não encontrado" };
+}
+const git = async (cwd: string, ...args: string[]) => (await gitCmd(cwd, ...args)).saida;
+
+/** Roda o comando de teste com sh, com prazo, e devolve o código de saída real. */
+async function rodarTeste(cwd: string, comando: string): Promise<{ codigo: number; saida: string; segundos: number }> {
+  const t0 = Date.now();
+  const proc = new Deno.Command("sh", { args: ["-c", comando], cwd, stdin: "null", stdout: "piped", stderr: "piped" }).spawn();
+  const timer = setTimeout(() => proc.kill("SIGKILL"), 10 * 60_000);
+  const out = await proc.output();
+  clearTimeout(timer);
+  return { codigo: out.code, saida: `${dec(out.stdout)}${dec(out.stderr)}`.trim(), segundos: Math.round((Date.now() - t0) / 1000) };
+}
+
+const ultimas = (t: string, n: number) => t.split("\n").slice(-n).join("\n");
+
+/** Cria a worktree com o estado atual da pasta; devolve onde ela está e o commit-base do diff. */
+async function prepararCopia(raiz: string, id: string): Promise<{ copia: string; base: string; ligadas: string[] }> {
+  const head = await gitCmd(raiz, "rev-parse", "HEAD");
+  if (!head.ok) throw new Error("o repositório precisa de pelo menos um commit");
+  // stash create guarda as mudanças rastreadas num commit sem mexer na pasta nem na lista de stashes.
+  const base0 = (await git(raiz, "stash", "create")) || head.saida;
+  const copia = join(TRABALHO, id);
+  await Deno.mkdir(TRABALHO, { recursive: true });
+  const add = await gitCmd(raiz, "worktree", "add", "--detach", copia, base0);
+  if (!add.ok) throw new Error(`git worktree add falhou: ${add.erro.slice(0, 300)}`);
+  // Arquivos novos ainda não rastreados também vão, num commit só da cópia (sem ref: o git gc limpa depois).
+  const novos = (await git(raiz, "ls-files", "--others", "--exclude-standard", "-z")).split("\0").filter(Boolean);
+  for (const f of novos) {
+    const destino = join(copia, f);
+    await Deno.mkdir(join(destino, ".."), { recursive: true });
+    await Deno.copyFile(join(raiz, f), destino).catch(() => {});
+  }
+  let base = base0;
+  if (novos.length) {
+    await gitCmd(copia, "add", "-A");
+    const c = await gitCmd(copia, "-c", "user.name=phx", "-c", "user.email=phx@localhost", "commit", "-q", "--no-verify", "-m", "base");
+    if (c.ok) base = await git(copia, "rev-parse", "HEAD");
+  }
+  const ligadas: string[] = [];
+  for (const d of DEPENDENCIAS) {
+    const origem = join(raiz, d);
+    if (await Deno.stat(origem).then((s) => s.isDirectory, () => false)) {
+      // Deno.symlink exige --allow-write total; o ln do sistema não.
+      const ln = await new Deno.Command("sh", { args: ["-c", 'ln -s "$1" "$2"', "ln", origem, join(copia, d)], stderr: "null" }).output();
+      if (ln.success) ligadas.push(d);
+    }
+  }
+  return { copia, base, ligadas };
+}
+
+async function removerCopia(raiz: string, copia: string) {
+  await gitCmd(raiz, "worktree", "remove", "--force", copia);
+  await Deno.remove(copia, { recursive: true }).catch(() => {});
+  await gitCmd(raiz, "worktree", "prune");
 }
 
 server.registerTool(
@@ -183,17 +248,19 @@ server.registerTool(
   {
     description:
       "Delega trabalho de código bem delimitado ao DeepClaude (Claude Code rodando no DeepSeek, API paga, bem mais barato que o Claude): " +
-      "testes unitários, debug simples, correção de erro isolado, funcionalidade pequena e bem especificada. Ele EDITA arquivos no " +
-      "diretório indicado e roda testes; não faz commit, push nem lê .env. Só use depois que o usuário aprovou a mudança. " +
-      "Descreva a tarefa como para um dev júnior: arquivos, o que mudar, critério de pronto e comando de teste. " +
-      "Ao terminar, revise o diff (git diff) antes de dar a tarefa por concluída. Não use para arquitetura nem regra de negócio complexa.",
+      "testes unitários, debug simples, correção de erro isolado, funcionalidade pequena e bem especificada. Ele edita uma CÓPIA do " +
+      "repositório (git worktree com o estado atual da pasta); este MCP roda o `teste` na cópia e devolve o código de saída real e o diff. " +
+      "A pasta do usuário só muda com aplicar_delegacao. Só use depois que o usuário aprovou a mudança. " +
+      "Descreva a tarefa como para um dev júnior: arquivos, o que mudar e critério de pronto; passe sempre o comando de teste. " +
+      "Não use para arquitetura nem regra de negócio complexa.",
     inputSchema: {
-      tarefa: z.string().describe("o pedido completo e delimitado: arquivos, mudança, critério de pronto e comando de teste"),
-      diretorio: z.string().describe("caminho absoluto do repositório onde ele trabalha"),
+      tarefa: z.string().describe("o pedido completo e delimitado: arquivos, mudança e critério de pronto"),
+      diretorio: z.string().describe("caminho absoluto do repositório (ou de uma pasta dentro dele) onde ele trabalha"),
+      teste: z.string().optional().describe("comando que prova a mudança (ex.: bun test src/x.test.ts); roda na cópia, a partir de `diretorio`"),
       nivel: z.enum(["flash", "pro"]).optional().describe("flash (padrão, barato) ou pro (tarefa maior ou que o flash errou)"),
     },
   },
-  async ({ tarefa, diretorio, nivel }) => {
+  async ({ tarefa, diretorio, teste, nivel }) => {
     const n = nivel ?? "flash";
     let k: string;
     try {
@@ -201,52 +268,127 @@ server.registerTool(
     } catch {
       return { ...resposta("erro: sem chave do DeepSeek em ~/.config/phoenix-a/deepseek.key (use /deepseek no Phoenix A)."), isError: true };
     }
-    const antes = await git(diretorio, "status", "--short");
-    const env = {
-      ANTHROPIC_BASE_URL: DEEPSEEK_API,
-      ANTHROPIC_AUTH_TOKEN: k,
-      ANTHROPIC_MODEL: NIVEL[n],
-      ANTHROPIC_DEFAULT_OPUS_MODEL: NIVEL[n],
-      ANTHROPIC_DEFAULT_SONNET_MODEL: NIVEL[n],
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: NIVEL[n],
-      CLAUDE_CODE_SUBAGENT_MODEL: NIVEL[n],
-      ANTHROPIC_API_KEY: "",
-    };
-    const args = [
-      "-p", tarefa,
-      "--model", NIVEL[n],
-      "--output-format", "json",
-      "--permission-mode", "acceptEdits",
-      "--strict-mcp-config", // sem MCPs: nem este (recursão) nem os outros
-      "--settings", JSON.stringify({ disableAllHooks: true }), // sem hooks de memória/handoff para a sessão do executor
-      "--append-system-prompt", EXECUTOR,
-      "--allowedTools", ...PERMITIDAS,
-      "--disallowedTools", ...NEGADAS,
-    ];
-    const proc = new Deno.Command("claude", { args, cwd: diretorio, env, stdin: "null", stdout: "piped", stderr: "piped" }).spawn();
-    const timer = setTimeout(() => proc.kill("SIGTERM"), 20 * 60_000);
-    const out = await proc.output();
-    clearTimeout(timer);
-    const bruto = new TextDecoder().decode(out.stdout);
-    let d: { result?: string; is_error?: boolean; num_turns?: number; usage?: Record<string, number> } = {};
+    const top = await gitCmd(diretorio, "rev-parse", "--show-toplevel");
+    if (!top.ok) return { ...resposta(`erro: ${diretorio} não é um repositório git; faça a tarefa você mesmo.`), isError: true };
+    const raiz = top.saida;
+    const sub = diretorio.slice(raiz.length).replace(/^\/+/, "");
+    const id = `${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
+    let copia = "";
     try {
-      d = JSON.parse(bruto);
-    } catch {
-      const erro = new TextDecoder().decode(out.stderr).slice(-800) || bruto.slice(-800);
-      return { ...resposta(`erro: o DeepClaude não terminou (código ${out.code}).\n${erro}`), isError: true };
+      const prep = await prepararCopia(raiz, id);
+      copia = prep.copia;
+      const ondeTrabalha = join(copia, sub);
+      // A tarefa cita caminhos da pasta real: na cópia eles apontam para a worktree.
+      const naCopia = (t: string) => t.replaceAll(raiz, copia);
+      const env = {
+        ANTHROPIC_BASE_URL: DEEPSEEK_API,
+        ANTHROPIC_AUTH_TOKEN: k,
+        ANTHROPIC_MODEL: NIVEL[n],
+        ANTHROPIC_DEFAULT_OPUS_MODEL: NIVEL[n],
+        ANTHROPIC_DEFAULT_SONNET_MODEL: NIVEL[n],
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: NIVEL[n],
+        CLAUDE_CODE_SUBAGENT_MODEL: NIVEL[n],
+        ANTHROPIC_API_KEY: "",
+      };
+      const pedido = teste ? `${naCopia(tarefa)}\n\nComando de teste: ${naCopia(teste)}` : naCopia(tarefa);
+      const args = [
+        "-p", pedido,
+        "--model", NIVEL[n],
+        "--output-format", "json",
+        "--permission-mode", "acceptEdits",
+        "--strict-mcp-config", // sem MCPs: nem este (recursão) nem os outros
+        "--settings", JSON.stringify({ disableAllHooks: true }), // sem hooks de memória/handoff para a sessão do executor
+        "--append-system-prompt", EXECUTOR,
+        "--allowedTools", ...PERMITIDAS,
+        "--disallowedTools", ...NEGADAS,
+      ];
+      const proc = new Deno.Command("claude", { args, cwd: ondeTrabalha, env, stdin: "null", stdout: "piped", stderr: "piped" }).spawn();
+      const timer = setTimeout(() => proc.kill("SIGTERM"), 20 * 60_000);
+      const out = await proc.output();
+      clearTimeout(timer);
+      const bruto = dec(out.stdout);
+      let d: { result?: string; is_error?: boolean; num_turns?: number; usage?: Record<string, number> } = {};
+      try {
+        d = JSON.parse(bruto);
+      } catch {
+        const erro = dec(out.stderr).slice(-800) || bruto.slice(-800);
+        return { ...resposta(`erro: o DeepClaude não terminou (código ${out.code}).\n${erro}\nNada mudou na pasta do usuário.`), isError: true };
+      }
+      const u = d.usage ?? {};
+      const p = PRECO[n];
+      const custo = ((u.cache_read_input_tokens ?? 0) * p.hit + ((u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)) * p.miss +
+        (u.output_tokens ?? 0) * p.out) / 1e6;
+      await registrar("pago", out.code === 0 ? 200 : out.code, u, { modelo: NIVEL[n], custo }).catch((e) => console.error(e));
+
+      // A prova: o teste roda aqui, fora do executor, e o que vale é o código de saída.
+      let prova = "Sem prova: nenhum comando de teste foi informado. Rode um teste antes de aplicar.";
+      if (teste) {
+        const t = await rodarTeste(ondeTrabalha, naCopia(teste));
+        prova = t.codigo === 0
+          ? `Teste rodado por este MCP: \`${teste}\` → código 0 ✓ (${t.segundos} s)\n${ultimas(t.saida, 5)}`
+          : `Teste rodado por este MCP: \`${teste}\` → código ${t.codigo} ✗ FALHOU (${t.segundos} s)\n${ultimas(t.saida, 40)}`;
+      }
+
+      const excluir = prep.ligadas.map((l) => `:(exclude)${l}`);
+      await gitCmd(copia, "add", "-A", "--", ".", ...excluir);
+      const patch = (await gitCmd(copia, "diff", "--cached", "--binary", prep.base)).saida;
+      const stat = await git(copia, "diff", "--cached", "--stat", prep.base);
+      const cabecalho = `${d.result ?? "(sem texto)"}\n\n— DeepClaude ${n} · ${d.num_turns ?? "?"} turnos · ~US$ ${custo.toFixed(4)} (preço de pico)\n\n${prova}`;
+      if (!patch) return resposta(`${cabecalho}\n\nO executor não mudou nenhum arquivo. Nada a aplicar.`);
+
+      await Deno.mkdir(PATCHES, { recursive: true });
+      const arquivo = join(PATCHES, `${id}.patch`);
+      await Deno.writeTextFile(arquivo, patch + "\n");
+      await Deno.writeTextFile(join(PATCHES, `${id}.json`), JSON.stringify({ raiz, criado: new Date().toISOString() }));
+      const diff = patch.length <= DIFF_NA_RESPOSTA ? `\n\`\`\`diff\n${patch}\n\`\`\`` : `\nDiff grande (${patch.length} caracteres): leia em ${arquivo}`;
+      return resposta(
+        `${cabecalho}\n\nPatch ${id} (a pasta do usuário ainda NÃO mudou):\n${stat}\n${diff}\n\n` +
+          `Revise o diff. Se estiver certo e a prova passou, chame aplicar_delegacao com id "${id}"; senão, descartar_delegacao ` +
+          `(e, se fizer sentido, delegue de novo com o erro, ou com nivel "pro").`,
+      );
+    } catch (e) {
+      return { ...resposta(`erro: ${(e as Error).message}. Nada mudou na pasta do usuário.`), isError: true };
+    } finally {
+      if (copia) await removerCopia(raiz, copia);
     }
-    const u = d.usage ?? {};
-    const p = PRECO[n];
-    const custo = ((u.cache_read_input_tokens ?? 0) * p.hit + ((u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)) * p.miss +
-      (u.output_tokens ?? 0) * p.out) / 1e6;
-    await registrar("pago", out.code === 0 ? 200 : out.code, u, { modelo: NIVEL[n], custo }).catch((e) => console.error(e));
-    const depois = await git(diretorio, "status", "--short");
-    const stat = await git(diretorio, "diff", "--stat");
-    return resposta(
-      `${d.result ?? "(sem texto)"}\n\n— DeepClaude ${n} · ${d.num_turns ?? "?"} turnos · ~US$ ${custo.toFixed(4)} (preço de pico)` +
-        `\nArquivos (git status) antes:\n${antes || "(limpo)"}\ndepois:\n${depois || "(limpo)"}\n${stat}` +
-        `\nRevise com git diff antes de concluir.`,
-    );
+  },
+);
+
+const idValido = z.string().regex(/^[0-9a-z-]+$/).describe("o id do patch devolvido por delegar_codigo");
+
+server.registerTool(
+  "aplicar_delegacao",
+  {
+    description: "Aplica na pasta do usuário o patch de uma delegação já revisada (git apply). Use só depois de revisar o diff e ver a prova passar.",
+    inputSchema: { id: idValido },
+  },
+  async ({ id }) => {
+    const arquivo = join(PATCHES, `${id}.patch`);
+    const meta = await Deno.readTextFile(join(PATCHES, `${id}.json`)).then(JSON.parse, () => undefined) as { raiz: string } | undefined;
+    if (!meta) return { ...resposta(`erro: patch ${id} não existe (já aplicado ou descartado?).`), isError: true };
+    const r = await gitCmd(meta.raiz, "apply", "--whitespace=nowarn", arquivo);
+    if (!r.ok) {
+      return {
+        ...resposta(`erro: o patch não entra limpo (a pasta mudou desde a delegação?):\n${r.erro.slice(0, 1200)}\nO patch continua em ${arquivo}.`),
+        isError: true,
+      };
+    }
+    await Deno.remove(arquivo).catch(() => {});
+    await Deno.remove(join(PATCHES, `${id}.json`)).catch(() => {});
+    return resposta(`Patch ${id} aplicado em ${meta.raiz}:\n${await git(meta.raiz, "diff", "--stat")}\nPara desfazer, o usuário pode usar git diff/git restore nesses arquivos.`);
+  },
+);
+
+server.registerTool(
+  "descartar_delegacao",
+  {
+    description: "Descarta o patch de uma delegação que não serve. A pasta do usuário não muda.",
+    inputSchema: { id: idValido },
+  },
+  async ({ id }) => {
+    await Deno.remove(join(PATCHES, `${id}.patch`)).catch(() => {});
+    await Deno.remove(join(PATCHES, `${id}.json`)).catch(() => {});
+    return resposta(`Patch ${id} descartado.`);
   },
 );
 
