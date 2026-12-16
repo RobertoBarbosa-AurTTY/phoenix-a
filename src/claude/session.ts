@@ -86,6 +86,8 @@ export interface SessionOptions {
   tickets?: boolean;
   /** Start the deepseek MCP (mcp/deepseek.ts), through which the orchestrator hands work to DeepSeek. */
   deepseekMcp?: boolean;
+  /** Deny delegar_codigo and aplicar_delegacao: a work project, whose code must not go out unmasked. */
+  noCodeDelegation?: boolean;
   /** Deny the Agent and Task tools, so this session cannot spawn a subagent. */
   noSubagents?: boolean;
   /** Environment for `claude` (e.g. pointing it at DeepSeek); default: ours. */
@@ -211,6 +213,7 @@ export class ClaudeSession {
     const denied: string[] = [];
     if (this.options.protectSecrets) denied.push("Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Read(**/.env.*)");
     if (this.options.noSubagents) denied.push("Agent", "Task");
+    if (deepseek && this.options.noCodeDelegation) denied.push("mcp__deepseek__delegar_codigo", "mcp__deepseek__aplicar_delegacao");
     if (denied.length) args.push("--disallowedTools", ...denied);
 
     const proc = spawn("claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: this.options.env ?? process.env });

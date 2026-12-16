@@ -48,3 +48,8 @@ export const ORCHESTRATOR_PROMPT = [
   "Small one-step actions (a quick read, a one-line edit, a command) are faster done directly than delegated.",
   "If a deepseek tool fails (daily quota, 429, missing key), say so in one line and do the work yourself.",
 ].join("\n");
+
+/** Appended in a work project, where delegar_codigo is denied. */
+export const WORK_PROJECT_PROMPT =
+  "This is a work project: its code must not leave the machine unmasked, so delegar_codigo is turned off here " +
+  "(the user marked it with /trabalho). Do code work yourself. resumir_documentar and extrair still work: they mask secrets and personal data before sending.";

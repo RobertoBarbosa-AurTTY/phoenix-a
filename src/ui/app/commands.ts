@@ -17,6 +17,7 @@ export const LOCAL_COMMANDS: Command[] = [
   { name: "req", description: "testa um endpoint: /req POST localhost:3000/pedidos {\"item\": 1} · -H \"Authorization: Bearer $TOKEN\" · /req repete" },
   { name: "gastos", description: "uso e custo por dia, modelo e computador (ex.: /gastos 30)" },
   { name: "sync", description: "sincroniza agora com seus outros computadores · /sync nome trabalho dá nome a este PC" },
+  { name: "trabalho", description: "marca este projeto como do trabalho: o código não vai para o DeepSeek (delegar_codigo desligado) · /trabalho on|off" },
   { name: "filtro", description: "liga/desliga a máscara de segredos e dados pessoais (LGPD)" },
   { name: "logs", description: "painel de logs: /logs <container> ou /logs <comando>" },
   { name: "chat", description: "modo CHAT: só conversa, sem ferramentas" },

@@ -410,6 +410,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `/nova` | new conversation |
 | `/logs <container or command>` | open the logs panel |
 | `/filtro [on\|off]` | secrets and personal data filter |
+| `/trabalho [on\|off]` | marks this project as work: the orchestrator cannot send its code to DeepSeek (`delegar_codigo` off) |
 | `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
 | `/orquestracao [name]` | rules and flows for every agent; with a name, runs that flow |
 | `/tickets [historico\|todos\|on\|off]` | demand tickets panel (pending, or the full history), or turn tickets on or off |

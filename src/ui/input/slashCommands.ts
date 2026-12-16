@@ -15,6 +15,7 @@ import { runRequest } from "./req.js";
 import { deepseekReport } from "./actions.js";
 import { isDeepseekModel } from "../../providers/deepseek.js";
 import { tabModel } from "../../state/reducer.js";
+import { isWorkProject, setWorkProject } from "../../lib/workProjects.js";
 
 export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
   const { core, view, workspace: ws, agents, flows, tickets, logs } = ctl;
@@ -125,6 +126,17 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
     case "log":
       void logs.openLogs(arg);
       return true;
+    case "trabalho":
+    case "work": {
+      const want = arg === "on" || arg === "ligar" ? true : arg === "off" || arg === "desligar" ? false : !isWorkProject(tab.cwd);
+      setWorkProject(tab.cwd, want);
+      // Sessions in this folder restart on their next message, with or without delegar_codigo.
+      for (const t of state.tabs) if (t.cwd === tab.cwd || t.cwd.startsWith(tab.cwd + "/")) ctl.sessions.stopSession(t.id);
+      notice(want
+        ? "projeto do trabalho: o código daqui não vai para o DeepSeek (delegar_codigo desligado) · /trabalho off desfaz"
+        : "projeto pessoal: o orquestrador pode delegar código ao DeepSeek de novo");
+      return true;
+    }
     case "filtro":
     case "filter":
       ws.setRedact(arg === "on" || arg === "ligar" ? true : arg === "off" || arg === "desligar" ? false : undefined);

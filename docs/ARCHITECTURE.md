@@ -155,6 +155,9 @@ stale information.
   `~/.cache/deepseek/trabalho/` made from the current state (uncommitted and untracked files
   included, `node_modules`/`.venv` linked), the MCP runs `teste` there itself and keeps the result as
   `~/.cache/deepseek/patches/<id>.patch`; `aplicar_delegacao` (asks) applies it with `git apply`.
+  In a folder marked with `/trabalho` (`lib/workProjects.ts`, per machine in
+  `~/.local/state/phoenix-a/trabalho.json`) `delegar_codigo` and `aplicar_delegacao` are denied,
+  because the executor sends code unmasked; the text tools mask first and stay on.
 - **Model picker** (`/modelo`, the palette, or a click on the model in the status bar):
   `providers/models.ts` lists the choices and checks whether each backend can run;
   `ui/input/models.ts` opens it and applies a choice; "outro…" accepts any model name.

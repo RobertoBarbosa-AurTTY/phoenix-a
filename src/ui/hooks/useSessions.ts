@@ -34,7 +34,8 @@ import { type SessionExtra, tabModel } from "../../state/reducer.js";
 import { freeModel, isFreeModel, sandbaseEnv, sandbaseKey } from "../../providers/sandbase.js";
 import { deepseekBalance, deepseekCost, deepseekEnv, deepseekKey, deepseekModel, deepseekPeak, isDeepseekModel } from "../../providers/deepseek.js";
 import { claudeModel, isOrchestrator } from "../../providers/models.js";
-import { ORCHESTRATOR_PROMPT, deepseekMcpServer } from "../../providers/orchestrator.js";
+import { ORCHESTRATOR_PROMPT, WORK_PROJECT_PROMPT, deepseekMcpServer } from "../../providers/orchestrator.js";
+import { isWorkProject } from "../../lib/workProjects.js";
 import type { ReplyRef, Tab, ToolBlock } from "../../state/types.js";
 import type { Session } from "../app/types.js";
 import * as ed from "../editor.js";
@@ -101,6 +102,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       const sbKey = isFreeModel(model) ? sandbaseKey() : undefined;
       // The routing rule only makes sense when the deepseek MCP can start (it needs Deno).
       const orchestrated = isOrchestrator(model) && deepseekMcpServer() !== undefined;
+      const work = orchestrated && isWorkProject(target.cwd);
       const session = new ClaudeSession({
         cwd: target.cwd,
         resume: target.sessionId,
@@ -117,10 +119,12 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
             : "",
           isFreeModel(model) ? "Subagents are off on this model: do not call Agent or Task. Do the work in this session." : "",
           orchestrated ? ORCHESTRATOR_PROMPT : "",
+          work ? WORK_PROJECT_PROMPT : "",
           flowsPrompt(loadFlows(target.cwd), machineName()),
         ].filter(Boolean).join("\n\n"),
         tickets: app.tickets,
         deepseekMcp: orchestrated,
+        noCodeDelegation: work,
         protectSecrets: app.redact,
         noSubagents: isFreeModel(model),
       });
