@@ -16,19 +16,26 @@ export interface ModelChoice {
   detail: string;
 }
 
-/** The orchestrator: Claude Opus with the routing rule and the deepseek MCP, which hands work to DeepSeek. */
+/**
+ * The orchestrator: Claude with the routing rule and the deepseek MCP, which hands work to DeepSeek.
+ * Sonnet by default; Opus is chosen per tab when a task needs it, because it spends far more of the plan.
+ */
 export const ORCHESTRATOR = "orquestrador";
+export const ORCHESTRATOR_OPUS = "orquestrador-opus";
+export const isOrchestrator = (model: string | undefined) => model === ORCHESTRATOR || model === ORCHESTRATOR_OPUS;
 
 /**
- * Only the orchestrator is offered; sonnet, opus, haiku, deepclaude-pro/flash and free still work typed
+ * Only the orchestrator is offered (Sonnet or Opus); sonnet, opus, haiku, deepclaude-pro/flash and free still work typed
  * (/modelo <nome>, /deepclaude pro|flash).
  */
 export const MODEL_CHOICES: ModelChoice[] = [
-  { id: ORCHESTRATOR, label: "DeepClaude", group: "Claude", detail: "orquestrador: Claude Opus decide, DeepSeek executa (MCP deepseek)" },
+  { id: ORCHESTRATOR, label: "DeepClaude", group: "Claude", detail: "orquestrador: Claude Sonnet decide, DeepSeek executa (MCP deepseek)" },
+  { id: ORCHESTRATOR_OPUS, label: "DeepClaude Opus", group: "Claude", detail: "o mesmo com Opus: para arquitetura e tarefas difíceis · gasta mais do plano" },
 ];
 
 /** What `claude --model` receives for a Claude-backed tab. */
-export const claudeModel = (model: string | undefined) => (model === ORCHESTRATOR ? "opus" : model);
+export const claudeModel = (model: string | undefined) =>
+  model === ORCHESTRATOR ? "sonnet" : model === ORCHESTRATOR_OPUS ? "opus" : model;
 
 /** Whether `cmd` is an executable in PATH. */
 export function inPath(cmd: string): boolean {

@@ -189,6 +189,8 @@ export function shortModel(model: string | undefined): string {
   if (!model) return "padrão";
   if (model === "deepclaude-pro") return "deepclaude pro";
   if (model === "deepclaude-flash") return "deepclaude flash";
+  if (model === "orquestrador") return "deepclaude";
+  if (model === "orquestrador-opus") return "deepclaude opus";
   return model
     .replace(/^claude-/, "")
     .replace(/\[.*\]$/, "")

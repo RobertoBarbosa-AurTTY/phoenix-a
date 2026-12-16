@@ -146,7 +146,7 @@ stale information.
   session with `ANTHROPIC_BASE_URL` pointed at DeepSeek's Anthropic-compatible API, so tools,
   permissions and resume behave as with Claude. The key comes from `$DEEPSEEK_API_KEY` or
   `~/.config/phoenix-a/deepseek.key` (mode 600, written by `/deepseek` or the model picker).
-- **DeepClaude, the orchestrator** (`providers/orchestrator.ts`): Claude Opus plus the `deepseek`
+- **DeepClaude, the orchestrator** (`providers/orchestrator.ts`): Claude Sonnet (or Opus, chosen per tab as "DeepClaude Opus") plus the `deepseek`
   MCP (`mcp/deepseek.ts`, run with Deno) and a routing rule appended to the system prompt. phx
   wires both into the session itself (one `--mcp-config` shared with the tickets MCP), so it works
   the same on every machine. The text-only tools run without asking; `delegar_codigo` asks. Without

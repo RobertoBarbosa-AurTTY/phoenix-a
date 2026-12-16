@@ -4,7 +4,7 @@ import { withoutAsides } from "../lib/aside.js";
 import type { Agent, AppState, Block, FlowBlock, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
 import type { ImageThumb } from "../lib/image.js";
 import { isDeepseekModel } from "../providers/deepseek.js";
-import { ORCHESTRATOR } from "../providers/models.js";
+import { ORCHESTRATOR, isOrchestrator } from "../providers/models.js";
 
 export type Action =
   | { type: "session"; tabId: string; event: SessionEvent; extra?: SessionExtra }
@@ -483,7 +483,10 @@ function trackTool(tab: Tab, name: string, input: Record<string, unknown>): Tab 
  * The model a tab talks to: its own choice, else the agent's, else the app default.
  * Every place that needs "which backend is this tab on" must use this, so they agree.
  */
-/** Every tab runs on DeepClaude (the orchestrator): saved, synced or agent models are ignored. */
-export function tabModel(_tab: Tab, _state: Pick<AppState, "defaultModel">, _agentModel?: string): string | undefined {
-  return ORCHESTRATOR;
+/**
+ * Every tab runs on DeepClaude (the orchestrator): the tab may pick its Opus variant; any other saved,
+ * synced or agent model is ignored.
+ */
+export function tabModel(tab: Tab, _state: Pick<AppState, "defaultModel">, _agentModel?: string): string | undefined {
+  return isOrchestrator(tab.modelOverride) ? tab.modelOverride : ORCHESTRATOR;
 }
