@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { corrigirTexto, createNota, listNotas, notasDir } from "./notas.js";
+import { fixText, createNote, listNotes, notesDir } from "./notes.js";
 
 const temps: string[] = [];
 function tempDir(): string {
@@ -15,7 +15,7 @@ afterEach(() => {
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-describe("listNotas", () => {
+describe("listNotes", () => {
   test("lists .md notes newest first and ignores other files", () => {
     const dir = tempDir();
     const old = join(dir, "antiga.md");
@@ -28,7 +28,7 @@ describe("listNotas", () => {
     utimesSync(old, t, t);
     utimesSync(recent, t + 3600, t + 3600);
 
-    const list = listNotas(dir);
+    const list = listNotes(dir);
     expect(list.map((n) => n.title)).toEqual(["nova", "antiga"]);
     expect(list[0]!.path).toBe(recent);
     expect(list[0]!.mtime).toBeGreaterThan(list[1]!.mtime);
@@ -36,14 +36,14 @@ describe("listNotas", () => {
 
   test("missing folder returns an empty list", () => {
     const dir = join(tempDir(), "nao-existe");
-    expect(listNotas(dir)).toEqual([]);
+    expect(listNotes(dir)).toEqual([]);
   });
 });
 
-describe("createNota", () => {
+describe("createNote", () => {
   test("sanitizes the title, creates the folder and writes the header", () => {
-    const dir = join(tempDir(), "sub", "notas");
-    const path = createNota('  Meu/Texto:  "teste"  <ok>  ', dir);
+    const dir = join(tempDir(), "sub", "notes");
+    const path = createNote('  Meu/Texto:  "teste"  <ok>  ', dir);
     expect(path).toBe(join(dir, "MeuTexto teste ok.md"));
     expect(existsSync(path)).toBe(true);
     expect(readFileSync(path, "utf8")).toBe("# MeuTexto teste ok\n\n");
@@ -51,9 +51,9 @@ describe("createNota", () => {
 
   test("duplicate title adds a counter suffix", () => {
     const dir = tempDir();
-    const first = createNota("ideia", dir);
-    const second = createNota("ideia", dir);
-    const third = createNota("ideia", dir);
+    const first = createNote("ideia", dir);
+    const second = createNote("ideia", dir);
+    const third = createNote("ideia", dir);
     expect(first).toBe(join(dir, "ideia.md"));
     expect(second).toBe(join(dir, "ideia 2.md"));
     expect(third).toBe(join(dir, "ideia 3.md"));
@@ -62,28 +62,28 @@ describe("createNota", () => {
 
   test("empty title after cleaning throws", () => {
     const dir = tempDir();
-    expect(() => createNota("  ///  ", dir)).toThrow("dê um título à nota");
-    expect(() => createNota("", dir)).toThrow("dê um título à nota");
+    expect(() => createNote("  ///  ", dir)).toThrow("dê um título à nota");
+    expect(() => createNote("", dir)).toThrow("dê um título à nota");
   });
 
   test("limits the name to 80 characters", () => {
     const dir = tempDir();
-    const path = createNota("a".repeat(120), dir);
-    const title = listNotas(dir)[0]!.title;
+    const path = createNote("a".repeat(120), dir);
+    const title = listNotes(dir)[0]!.title;
     expect(title.length).toBe(80);
     expect(path.endsWith(".md")).toBe(true);
   });
 });
 
-describe("notasDir", () => {
+describe("notesDir", () => {
   test("uses PHX_NOTAS_DIR when set and expands ~", () => {
     const prev = process.env.PHX_NOTAS_DIR;
     try {
       process.env.PHX_NOTAS_DIR = "/tmp/algunzinho";
-      expect(notasDir()).toBe("/tmp/algunzinho");
+      expect(notesDir()).toBe("/tmp/algunzinho");
       process.env.PHX_NOTAS_DIR = "~/notas-teste";
-      expect(notasDir()).not.toContain("~");
-      expect(notasDir().endsWith("/notas-teste")).toBe(true);
+      expect(notesDir()).not.toContain("~");
+      expect(notesDir().endsWith("/notas-teste")).toBe(true);
     } finally {
       if (prev === undefined) delete process.env.PHX_NOTAS_DIR;
       else process.env.PHX_NOTAS_DIR = prev;
@@ -91,10 +91,10 @@ describe("notasDir", () => {
   });
 });
 
-describe("corrigirTexto", () => {
+describe("fixText", () => {
   test("returns the corrected text trimmed", async () => {
     const seen: string[] = [];
-    const out = await corrigirTexto("  ola mundo  ", async (texto) => {
+    const out = await fixText("  ola mundo  ", async (texto) => {
       seen.push(texto);
       return "\n  Olá, mundo.  \n";
     });
@@ -103,6 +103,6 @@ describe("corrigirTexto", () => {
   });
 
   test("empty output rejects", async () => {
-    await expect(corrigirTexto("texto", async () => "   \n")).rejects.toThrow();
+    await expect(fixText("texto", async () => "   \n")).rejects.toThrow();
   });
 });

@@ -9,7 +9,7 @@ import { expandHome } from "./system.js";
  * the ctrl+p overlay. A correction pass sends the text to Claude as a pure
  * proofreader and returns the corrected Markdown.
  */
-export interface Nota {
+export interface Note {
   path: string;
   /** File name without .md. */
   title: string;
@@ -18,20 +18,20 @@ export interface Nota {
 }
 
 /** PHX_NOTAS_DIR (accepts ~), else Obsidian Vault/Melancolias in the home folder. */
-export function notasDir(): string {
+export function notesDir(): string {
   const env = process.env.PHX_NOTAS_DIR;
   return env ? expandHome(env) : join(homedir(), "Obsidian Vault", "Melancolias");
 }
 
 /** Notes in `dir`, newest first; missing folder means none. */
-export function listNotas(dir = notasDir()): Nota[] {
+export function listNotes(dir = notesDir()): Note[] {
   let names: string[];
   try {
     names = readdirSync(dir).filter((f) => f.endsWith(".md"));
   } catch {
     return [];
   }
-  const notas: Nota[] = [];
+  const notas: Note[] = [];
   for (const f of names) {
     const path = join(dir, f);
     try {
@@ -47,7 +47,7 @@ export function listNotas(dir = notasDir()): Nota[] {
 const cleanTitle = (s: string) => s.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").trim().slice(0, 80).trim();
 
 /** Creates `<title>.md` (with " 2", " 3"… when taken) and returns its path. */
-export function createNota(title: string, dir = notasDir()): string {
+export function createNote(title: string, dir = notesDir()): string {
   const name = cleanTitle(title);
   if (!name) throw new Error("dê um título à nota");
   mkdirSync(dir, { recursive: true });
@@ -116,7 +116,7 @@ export function runClaude(texto: string): Promise<string> {
 }
 
 /** Corrects the text with Claude (or `run`, for tests); empty output rejects. */
-export async function corrigirTexto(texto: string, run: (texto: string) => Promise<string> = runClaude): Promise<string> {
+export async function fixText(texto: string, run: (texto: string) => Promise<string> = runClaude): Promise<string> {
   const out = (await run(texto)).trim();
   if (!out) throw new Error("o Claude não devolveu texto");
   return out;

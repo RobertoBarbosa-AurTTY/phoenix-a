@@ -1,5 +1,5 @@
-/** The ctrl+d panel: today's usage per backend and what the routing saved (lib/painel.ts). */
-import type { Painel } from "../../lib/painel.js";
+/** The ctrl+d panel: today's usage per backend and what the routing saved (lib/dashboard.ts). */
+import type { Dashboard } from "../../lib/dashboard.js";
 import { type Row, blankRow } from "../../text/segments.js";
 import { boxRows, paragraph } from "../chrome.js";
 import { type OverlayContext, boxWidths } from "./context.js";
@@ -9,7 +9,7 @@ const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3
 
 const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)}%`);
 
-export function painelRows(p: Painel, ctx: OverlayContext): Row[] {
+export function dashboardRows(p: Dashboard, ctx: OverlayContext): Row[] {
   const { t, chatOuterW } = ctx;
   const boxW = Math.max(boxWidths(ctx).boxW, Math.min(100, chatOuterW - 4));
   const inner = boxW - 4;

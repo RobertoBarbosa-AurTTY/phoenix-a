@@ -3,7 +3,7 @@
 // - triar_log: groups errors by signature (local), classifies them (nvidia/nemotron-3.5-bolt-e4b) and checks the notes.
 // If NVIDIA fails (or with local:true), classification falls back to local ollama (qwen3:4b-instruct, fits entirely in the GPU).
 // Everything that leaves the machine goes through Phoenix A's redact() and the extra rules below first.
-// Usage: deno run --node-modules-dir=none --allow-net=integrate.api.nvidia.com,localhost:11434 --allow-read --allow-write=~/.cache/triagem --allow-env mcp/triagem.ts
+// Usage: deno run --node-modules-dir=none --allow-net=integrate.api.nvidia.com,localhost:11434 --allow-read --allow-write=~/.cache/triagem --allow-env mcp/triage.ts
 import { McpServer } from "npm:@modelcontextprotocol/sdk@1.17.4/server/mcp.js";
 import { StdioServerTransport } from "npm:@modelcontextprotocol/sdk@1.17.4/server/stdio.js";
 import { z } from "npm:zod@3.25.76";
@@ -93,8 +93,8 @@ const cos = (a: number[], b: number[]) => {
 
 // ---------- notes index ----------
 
-type Nota = { mtime: number; vetor: number[] };
-type Indice = Record<string, Nota>;
+type Note = { mtime: number; vetor: number[] };
+type Indice = Record<string, Note>;
 
 /** The note excerpt that identifies the problem: title, errors, keywords, symptom and cause. */
 function resumoNota(nome: string, md: string): string {

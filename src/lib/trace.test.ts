@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { lastCalls, mcpToTrace, rastroMarkdown, readTrace, recordTrace, TRACE_TEXT, type TraceRow } from "./trace.js";
+import { lastCalls, mcpToTrace, traceMarkdown, readTrace, recordTrace, TRACE_TEXT, type TraceRow } from "./trace.js";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -57,7 +57,7 @@ describe("MCP", () => {
   });
 });
 
-describe("lastCalls e rastroMarkdown", () => {
+describe("lastCalls e traceMarkdown", () => {
   test("junta as duas fontes, mais nova primeiro, respeitando o limite", () => {
     const tabs = [row({ at: "2026-12-15T10:00:00Z", prompt: "antiga" }), row({ at: "2026-12-15T12:00:00Z", prompt: "nova" })];
     const mcp = [{ em: "2026-12-15T11:00:00Z", chave: "A" as const, status: 200, pedido: "do mcp" }];
@@ -66,7 +66,7 @@ describe("lastCalls e rastroMarkdown", () => {
   });
 
   test("tabela mostra custo, erro e escapa o | do pedido", () => {
-    const md = rastroMarkdown([row({ prompt: "a | b", cost_usd: 0.0123 }), row({ ok: false, answer: "timeout", provider: "deepseek", cost_usd: 0 })], 20);
+    const md = traceMarkdown([row({ prompt: "a | b", cost_usd: 0.0123 }), row({ ok: false, answer: "timeout", provider: "deepseek", cost_usd: 0 })], 20);
     expect(md).toContain("a \\| b");
     expect(md).toContain("$0.01");
     expect(md).toContain("✗ timeout");
@@ -74,6 +74,6 @@ describe("lastCalls e rastroMarkdown", () => {
   });
 
   test("sem chamadas: mensagem curta", () => {
-    expect(rastroMarkdown([], 20)).toContain("Nenhuma chamada registrada");
+    expect(traceMarkdown([], 20)).toContain("Nenhuma chamada registrada");
   });
 });

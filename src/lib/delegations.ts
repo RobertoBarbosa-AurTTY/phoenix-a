@@ -13,9 +13,9 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export const delegacoesFile = join(homedir(), ".cache", "deepseek", "delegacoes.jsonl");
+export const delegationsFile = join(homedir(), ".cache", "deepseek", "delegacoes.jsonl");
 
-export interface DelegacaoEvento {
+export interface DelegationEvent {
   em: string;
   id: string;
   evento: "criada" | "vazia" | "falhou" | "aplicada" | "descartada";
@@ -27,7 +27,7 @@ export interface DelegacaoEvento {
   arquivos?: number;
 }
 
-export interface DelegacaoResumo {
+export interface DelegationSummary {
   /** Delegations started in the window (patch, empty or failed). */
   total: number;
   /** Patches that came back. */
@@ -51,14 +51,14 @@ export interface DelegacaoResumo {
   porNivel: { nivel: "flash" | "pro"; patches: number; aplicadas: number; custo: number }[];
 }
 
-export function readDelegacoes(file = delegacoesFile): DelegacaoEvento[] {
+export function readDelegations(file = delegationsFile): DelegationEvent[] {
   let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch {
     return [];
   }
-  const out: DelegacaoEvento[] = [];
+  const out: DelegationEvent[] = [];
   for (const line of text.split("\n")) {
     if (!line) continue;
     try {
@@ -71,11 +71,11 @@ export function readDelegacoes(file = delegacoesFile): DelegacaoEvento[] {
 }
 
 /** Pure: tests feed events directly. Counts the delegations that started at or after `since`. */
-export function resumirDelegacoes(events: DelegacaoEvento[], since: Date): DelegacaoResumo {
+export function summarizeDelegations(events: DelegationEvent[], since: Date): DelegationSummary {
   const decisao = new Map<string, "aplicada" | "descartada">();
   for (const e of events) if (e.evento === "aplicada" || e.evento === "descartada") decisao.set(e.id, e.evento);
 
-  const r: DelegacaoResumo = {
+  const r: DelegationSummary = {
     total: 0, patches: 0, testeVerde: 0, aplicadas: 0, aplicadasComProva: 0, descartadas: 0, pendentes: 0,
     vazias: 0, falhas: 0, custo: 0, custoPorAplicada: null, acerto: null, porNivel: [],
   };

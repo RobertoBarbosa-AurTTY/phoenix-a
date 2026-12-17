@@ -43,7 +43,7 @@ const TOOLS = [
     description: "Lista os tickets do projeto atual (por padrão só os pendentes; 'historico' traz finalizados e cancelados).",
     inputSchema: {
       type: "object",
-      properties: { status: { type: "string", enum: [...STATUSES, "historico", "todos"] } },
+      properties: { status: { type: "string", enum: [...STATUSES, "history", "todos"] } },
     },
   },
 ];
@@ -71,7 +71,7 @@ async function call(name: string, args: Record<string, unknown>): Promise<string
     }
     case "ticket_listar": {
       const want = String(args.status ?? "pendente");
-      const list = listTickets(project).filter((t) => (want === "todos" ? true : want === "historico" ? t.status !== "pendente" : t.status === want));
+      const list = listTickets(project).filter((t) => (want === "todos" ? true : want === "history" ? t.status !== "pendente" : t.status === want));
       return list.length ? list.map(line).join("\n") : `nenhum ticket ${want === "todos" ? "" : want + " "}em ${project || ticketsDir()}`;
     }
   }

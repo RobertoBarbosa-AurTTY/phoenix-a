@@ -1,17 +1,17 @@
 /**
  * The ctrl+h panel: today's requests of every AI, in time order, with where each one worked.
  *
- * Same sources as the ctrl+d panel (lib/painel.ts):
+ * Same sources as the ctrl+d panel (lib/dashboard.ts):
  * - usage.jsonl: the Phoenix tabs; "where" is the tab name.
  * - ~/.cache/deepseek/uso.jsonl: calls of the DeepSeek MCP; "where" is the project of the
  *   delegation (delegacoes.jsonl, same id) and the file named in the request.
  */
-import { type DelegacaoEvento, readDelegacoes } from "./delegacoes.js";
-import { type McpLine, readMcpUsage } from "./painel.js";
+import { type DelegationEvent, readDelegations } from "./delegations.js";
+import { type McpLine, readMcpUsage } from "./dashboard.js";
 import type { UsageRow } from "./syncStore.js";
 import { readUsage } from "./usage.js";
 
-export interface HistoricoLinha {
+export interface HistoryLine {
   at: string;
   ia: string;
   onde: string;
@@ -21,7 +21,7 @@ export interface HistoricoLinha {
   ok: boolean;
 }
 
-export interface HistoricoResumo {
+export interface HistorySummary {
   ia: string;
   pedidos: number;
   tokens: number;
@@ -29,10 +29,10 @@ export interface HistoricoResumo {
   ultimo: string;
 }
 
-export interface Historico {
+export interface History {
   day: string;
-  linhas: HistoricoLinha[];
-  resumo: HistoricoResumo[];
+  linhas: HistoryLine[];
+  resumo: HistorySummary[];
 }
 
 const localDayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -46,13 +46,13 @@ function arquivoDoPedido(pedido: string): string {
 }
 
 /** Pure: tests feed rows directly. */
-export function buildHistorico(rows: UsageRow[], mcp: (McpLine & { id?: string; pedido?: string; ms?: number })[], delegacoes: DelegacaoEvento[] = [], now = new Date()): Historico {
+export function buildHistory(rows: UsageRow[], mcp: (McpLine & { id?: string; pedido?: string; ms?: number })[], delegacoes: DelegationEvent[] = [], now = new Date()): History {
   const day = localDayKey(now);
   const isToday = (iso: string) => localDayKey(new Date(iso)) === day;
   const projetoDe = new Map<string, string>();
   for (const d of delegacoes) if (d.evento === "criada" && d.projeto) projetoDe.set(d.id, d.projeto);
 
-  const linhas: HistoricoLinha[] = [];
+  const linhas: HistoryLine[] = [];
   for (const r of rows) {
     if (!isToday(r.at)) continue;
     const nome = PROVIDERS[r.provider] ?? r.provider;
@@ -66,7 +66,7 @@ export function buildHistorico(rows: UsageRow[], mcp: (McpLine & { id?: string; 
   }
   linhas.sort((a, b) => a.at.localeCompare(b.at));
 
-  const porIa = new Map<string, HistoricoResumo>();
+  const porIa = new Map<string, HistorySummary>();
   for (const l of linhas) {
     const ia = l.ia.split(" ")[0];
     const r = porIa.get(ia);
@@ -80,6 +80,6 @@ export function buildHistorico(rows: UsageRow[], mcp: (McpLine & { id?: string; 
 }
 
 /** Today's history from the files of this machine. */
-export function historicoHoje(now = new Date()): Historico {
-  return buildHistorico(readUsage(), readMcpUsage(), readDelegacoes(), now);
+export function historyToday(now = new Date()): History {
+  return buildHistory(readUsage(), readMcpUsage(), readDelegations(), now);
 }

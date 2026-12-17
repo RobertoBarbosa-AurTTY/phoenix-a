@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildPainel, type McpLine } from "./painel.js";
+import { buildDashboard, type McpLine } from "./dashboard.js";
 import type { UsageRow } from "./syncStore.js";
 
 const now = new Date("2026-12-15T15:00:00Z");
@@ -8,7 +8,7 @@ const row = (over: Partial<UsageRow>): UsageRow => ({
   tokens_in: 0, tokens_out: 0, cache_read: 0, cost_usd: null, duration_ms: 0, ok: true, ...over,
 });
 
-describe("buildPainel", () => {
+describe("buildDashboard", () => {
   test("soma por backend, cota UTC e economia no preço do Opus", () => {
     const rows = [
       row({ model: "sonnet", tokens_in: 1e6 }), // $2 na API, cobrado pelo plano
@@ -22,7 +22,7 @@ describe("buildPainel", () => {
       { em: "2026-12-15T13:01:00Z", chave: "A", status: 200 }, // linha antiga, sem tokens
       { em: "2026-12-15T13:02:00Z", chave: "pago", status: 200, tokens_out: 1e6, custo: 0.8 }, // Opus: $20
     ];
-    const p = buildPainel(rows, mcp, 5, now);
+    const p = buildDashboard(rows, mcp, 5, now);
     const [claude, deepseek, freeA, freeB] = p.lines;
     expect(claude!.paid).toBeNull();
     expect(claude!.claudeEquiv).toBeCloseTo(2);
@@ -35,7 +35,7 @@ describe("buildPainel", () => {
   });
 
   test("sem dados: tudo zerado", () => {
-    const p = buildPainel([], [], 0, now);
+    const p = buildDashboard([], [], 0, now);
     expect(p.paidUsd).toBe(0);
     expect(p.savedUsd).toBe(0);
     expect(p.lines.map((l) => l.calls)).toEqual([0, 0, 0, 0]);

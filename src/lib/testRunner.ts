@@ -43,13 +43,13 @@ export function lastRunStart(lines: string[]): number {
   return 0;
 }
 
-export interface Placar {
+export interface Scoreboard {
   pass: number;
   fail: number;
 }
 
 /** The score of the last finished run (bun, deno, jest, vitest); undefined while it runs. */
-export function placar(lines: string[]): Placar | undefined {
+export function scoreboard(lines: string[]): Scoreboard | undefined {
   let pass: number | undefined;
   let fail: number | undefined;
   for (const l of lines.slice(lastRunStart(lines))) {
@@ -74,18 +74,18 @@ export function falhas(lines: string[]): string {
 }
 
 /** Commands found by the agent, per folder. */
-export const testesFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "testes.json");
+export const testsFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "testes.json");
 
 function readSaved(file: string): Record<string, string> {
   return (readJson(file) as Record<string, string> | undefined) ?? {};
 }
 
-export function savedTestCommand(cwd: string, file = testesFile): string | undefined {
+export function savedTestCommand(cwd: string, file = testsFile): string | undefined {
   return readSaved(file)[cwd];
 }
 
 /** Saves (or, with undefined, forgets) the command of a folder. */
-export function saveTestCommand(cwd: string, cmd: string | undefined, file = testesFile): void {
+export function saveTestCommand(cwd: string, cmd: string | undefined, file = testsFile): void {
   const all = readSaved(file);
   if (cmd) all[cwd] = cmd;
   else delete all[cwd];
@@ -97,7 +97,7 @@ export function saveTestCommand(cwd: string, cmd: string | undefined, file = tes
   }
 }
 
-export const TESTE_MARK = "TESTE_CMD:";
+export const TEST_MARK = "TESTE_CMD:";
 
 /** What the agent is asked when the project has no `test` task. */
 export function discoveryPrompt(cwd: string): string {
@@ -110,9 +110,9 @@ export function discoveryPrompt(cwd: string): string {
     "3. Se o executor tiver permissões (Deno), não use -A: use só --allow-read --allow-env (sem rede e sem escrita). Use --env-file só com um arquivo que já existe, e só se os testes precisarem das variáveis.",
     "4. Inclua o modo watch se o executor tiver (--watch).",
     "5. Rode o comando UMA vez, sem watch, só se o executor bloquear rede e escrita (Deno sem -A); senão, não rode.",
-    "6. Responda curto: o que ficou de fora e por quê, e o placar se rodou. A ÚLTIMA linha deve ser exatamente:",
-    `${TESTE_MARK} <comando completo, numa linha só, sem crases>`,
-    `ou, se não houver testes seguros: ${TESTE_MARK} nenhum`,
+    "6. Responda curto: o que ficou de fora e por quê, e o scoreboard se rodou. A ÚLTIMA linha deve ser exatamente:",
+    `${TEST_MARK} <comando completo, numa linha só, sem crases>`,
+    `ou, se não houver testes seguros: ${TEST_MARK} nenhum`,
   ].join("\n");
 }
 
@@ -122,11 +122,11 @@ export function unsafeDeno(cmd: string): boolean {
 }
 
 /** The command in the agent's answer; undefined when it gave none (or said "nenhum"). */
-export function parseTesteCmd(answer: string): string | undefined {
+export function parseTestCmd(answer: string): string | undefined {
   const lines = answer.split("\n").map((l) => l.trim().replace(/^[`*]+|[`*]+$/g, "").trim());
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (!lines[i]!.startsWith(TESTE_MARK)) continue;
-    const cmd = lines[i]!.slice(TESTE_MARK.length).replace(/^[\s`*]+|[\s`*]+$/g, "");
+    if (!lines[i]!.startsWith(TEST_MARK)) continue;
+    const cmd = lines[i]!.slice(TEST_MARK.length).replace(/^[\s`*]+|[\s`*]+$/g, "");
     return cmd && !/^nenhum\b/i.test(cmd) ? cmd : undefined;
   }
   return undefined;

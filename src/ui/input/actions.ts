@@ -163,7 +163,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "ce":
       // Cancel in the .md editor goes to the agent list, whatever list it came from.
       if (overlay?.kind === "agent-edit") return rest === "save" ? files.saveFile(overlay) : agents.openAgents();
-      if (overlay?.kind === "nota-edit" && rest === "save") {
+      if (overlay?.kind === "note-edit" && rest === "save") {
         try {
           writeFileSync(overlay.path, overlay.ce.editor.value);
         } catch (err) {

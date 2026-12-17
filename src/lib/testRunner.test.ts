@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { detectTestCommand, discoveryPrompt, falhas, parseTesteCmd, placar, saveTestCommand, savedTestCommand, unsafeDeno } from "./testes.js";
+import { detectTestCommand, discoveryPrompt, falhas, parseTestCmd, scoreboard, saveTestCommand, savedTestCommand, unsafeDeno } from "./testRunner.js";
 
 const dir = (files: Record<string, string>) => {
   const d = mkdtempSync(join(tmpdir(), "teste-"));
@@ -28,14 +28,14 @@ describe("detectTestCommand", () => {
   });
 });
 
-describe("placar", () => {
-  test("bun", () => expect(placar(["bun test v1.4.5", " 3 pass", " 1 fail"])).toEqual({ pass: 3, fail: 1 }));
-  test("deno", () => expect(placar(["FAILED | 2 passed | 1 failed (12ms)"])).toEqual({ pass: 2, fail: 1 }));
-  test("jest", () => expect(placar(["Tests:       1 failed, 5 passed, 6 total"])).toEqual({ pass: 5, fail: 1 }));
+describe("scoreboard", () => {
+  test("bun", () => expect(scoreboard(["bun test v1.4.5", " 3 pass", " 1 fail"])).toEqual({ pass: 3, fail: 1 }));
+  test("deno", () => expect(scoreboard(["FAILED | 2 passed | 1 failed (12ms)"])).toEqual({ pass: 2, fail: 1 }));
+  test("jest", () => expect(scoreboard(["Tests:       1 failed, 5 passed, 6 total"])).toEqual({ pass: 5, fail: 1 }));
   test("vale só a última execução do watch", () => {
-    expect(placar(["bun test v1", " 0 pass", " 2 fail", "bun test v1", " 2 pass", " 0 fail"])).toEqual({ pass: 2, fail: 0 });
+    expect(scoreboard(["bun test v1", " 0 pass", " 2 fail", "bun test v1", " 2 pass", " 0 fail"])).toEqual({ pass: 2, fail: 0 });
   });
-  test("rodando ainda não tem placar", () => expect(placar(["bun test v1", "x.test.ts:"])).toBeUndefined());
+  test("rodando ainda não tem scoreboard", () => expect(scoreboard(["bun test v1", "x.test.ts:"])).toBeUndefined());
 });
 
 test("falhas tira as linhas que passaram e as execuções antigas", () => {
@@ -49,15 +49,15 @@ test("falhas tira as linhas que passaram e as execuções antigas", () => {
 describe("descoberta pelo agente", () => {
   test("lê a última linha TESTE_CMD", () => {
     const answer = "Deixei de fora src/services (banco).\nPlacar: 65 ok.\n\nTESTE_CMD: deno test --allow-read --allow-env --watch src/";
-    expect(parseTesteCmd(answer)).toBe("deno test --allow-read --allow-env --watch src/");
+    expect(parseTestCmd(answer)).toBe("deno test --allow-read --allow-env --watch src/");
   });
   test("tolera crases e negrito em volta", () => {
-    expect(parseTesteCmd("**TESTE_CMD:** `bun test --watch`")).toBe("bun test --watch");
-    expect(parseTesteCmd("`TESTE_CMD: bun test --watch`")).toBe("bun test --watch");
+    expect(parseTestCmd("**TESTE_CMD:** `bun test --watch`")).toBe("bun test --watch");
+    expect(parseTestCmd("`TESTE_CMD: bun test --watch`")).toBe("bun test --watch");
   });
   test("nenhum ou sem marca não dá comando", () => {
-    expect(parseTesteCmd("TESTE_CMD: nenhum — todos tocam o banco")).toBeUndefined();
-    expect(parseTesteCmd("não achei testes")).toBeUndefined();
+    expect(parseTestCmd("TESTE_CMD: nenhum — todos tocam o banco")).toBeUndefined();
+    expect(parseTestCmd("não achei testes")).toBeUndefined();
   });
   test("o pedido proíbe -A e editar arquivos", () => {
     const p = discoveryPrompt("/x");

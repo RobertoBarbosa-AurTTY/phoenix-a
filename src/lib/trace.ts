@@ -12,7 +12,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { mcpUsageFile, readMcpUsage, type McpLine } from "./painel.js";
+import { mcpUsageFile, readMcpUsage, type McpLine } from "./dashboard.js";
 import { redact } from "./redact.js";
 
 export const traceFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "trace.jsonl");
@@ -117,7 +117,7 @@ const cell = (t: string, n = 70) => {
 };
 
 /** The /rastro message, in the chat's Markdown. */
-export function rastroMarkdown(rows: TraceRow[], limit: number): string {
+export function traceMarkdown(rows: TraceRow[], limit: number): string {
   if (!rows.length) return "**Rastro**\n\nNenhuma chamada registrada ainda: o rastro conta a partir desta versão.";
   const lines = [
     `**Rastro · últimas ${rows.length} chamada${rows.length === 1 ? "" : "s"}**`,

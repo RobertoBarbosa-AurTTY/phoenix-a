@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LogStream, dockerContainers } from "../../lib/logs.js";
 import { findRefs, shortPath } from "../../lib/sourceRefs.js";
-import { detectTestCommand, discoveryPrompt, falhas, parseTesteCmd, placar, saveTestCommand, savedTestCommand, unsafeDeno } from "../../lib/testes.js";
+import { detectTestCommand, discoveryPrompt, falhas, parseTestCmd, scoreboard, saveTestCommand, savedTestCommand, unsafeDeno } from "../../lib/testRunner.js";
 import type { Tab } from "../../state/types.js";
 import type { Flows } from "./useFlows.js";
 import type { LogsView } from "../../view/logsRows.js";
@@ -81,7 +81,7 @@ export function useLogsPanel(core: AppCore, view: ViewState, sessions: Sessions,
     view.setFocus("input");
     const ok = await flows.askAndWait(target.id, discoveryPrompt(target.cwd));
     const last = [...(findTab(target.id)?.blocks ?? [])].reverse().find((b) => b.kind === "text");
-    const cmd = ok && last?.kind === "text" ? parseTesteCmd(last.text) : undefined;
+    const cmd = ok && last?.kind === "text" ? parseTestCmd(last.text) : undefined;
     if (!cmd) return notice("o agente não achou um comando de teste seguro · use /teste <comando>", "error", target.id);
     if (unsafeDeno(cmd)) return notice(`não rodei: o comando libera rede/escrita (${cmd}) · /teste novo pede de novo`, "error", target.id);
     saveTestCommand(target.cwd, cmd);
@@ -94,7 +94,7 @@ export function useLogsPanel(core: AppCore, view: ViewState, sessions: Sessions,
     const stream = streamRef.current;
     if (!stream) return;
     const lines = stream.lines.map((l) => l.text);
-    const score = placar(lines);
+    const score = scoreboard(lines);
     if (score && !score.fail) return notice("nenhum teste falhando na última execução");
     const excerpt = falhas(lines);
     const files = [...new Set(findRefs(excerpt, tab.cwd).map((r) => `${shortPath(r.path, tab.cwd)}:${r.line}`))];

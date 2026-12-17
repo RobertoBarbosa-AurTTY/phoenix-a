@@ -1,5 +1,5 @@
 /** The notes list (ctrl+p) and the note editor, scrolled to keep the cursor in view. */
-import type { Nota } from "../../lib/notas.js";
+import type { Note } from "../../lib/notes.js";
 import { type Row, blankRow } from "../../text/segments.js";
 import { codeEditorRows } from "../../view/codeEdit.js";
 import type { Overlay } from "../app/types.js";
@@ -14,18 +14,18 @@ function shortDate(ms: number): string {
   return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-export function notasRows(o: Extract<Overlay, { kind: "notas" }>, ctx: OverlayContext): Row[] {
+export function notesRows(o: Extract<Overlay, { kind: "notes" }>, ctx: OverlayContext): Row[] {
   const { t, chatH, chatOuterW } = ctx;
   const { boxW, inner } = boxWidths(ctx);
-  const items = o.list.map((n: Nota) => ({ label: n.title, detail: shortDate(n.mtime) }));
+  const items = o.list.map((n: Note) => ({ label: n.title, detail: shortDate(n.mtime) }));
   const body: Row[] = [...listRows(items, o.index, inner, t, Math.max(3, chatH - 8), "notapick")];
   if (!o.list.length) body.push(...paragraph("nenhuma nota ainda · n cria a primeira", inner, t.dim));
   body.push(blankRow());
   body.push({ segs: hint(t, [["n", "nova"], ["⏎", "abrir"], ["esc", "fecha"]]) });
-  return boxRows("notas", body, chatOuterW, t, boxW);
+  return boxRows("notes", body, chatOuterW, t, boxW);
 }
 
-export function notaEditRows(o: Extract<Overlay, { kind: "nota-edit" }>, ctx: OverlayContext): Row[] {
+export function noteEditRows(o: Extract<Overlay, { kind: "note-edit" }>, ctx: OverlayContext): Row[] {
   const { t, chatOuterW, chatH } = ctx;
   const boxW = Math.max(40, chatOuterW - 8);
   const inner = boxW - 4;

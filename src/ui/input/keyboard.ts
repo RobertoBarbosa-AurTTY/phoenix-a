@@ -17,10 +17,10 @@ import { F1, normalizeNewlines } from "../app/keys.js";
 import type { Screen } from "../app/screen.js";
 import * as ed from "../editor.js";
 import { pasteFromClipboard, pasteText, submit } from "./composer.js";
-import { historicoHoje } from "../../lib/historico.js";
-import { listNotas } from "../../lib/notas.js";
+import { historyToday } from "../../lib/history.js";
+import { listNotes } from "../../lib/notes.js";
 import { requestRestart, updateFromGitAsync } from "../../lib/restart.js";
-import { painelHoje } from "../../lib/painel.js";
+import { dashboardToday } from "../../lib/dashboard.js";
 import { overlayKeys } from "./overlayKeys.js";
 import { chatKeys, codeEditKeys, cycleFocus, inputKeys, logsKeys, sidebarKeys } from "./paneKeys.js";
 
@@ -49,7 +49,7 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
   usePaste((text) => {
     const clean = normalizeNewlines(text);
     if (code.codeEdit) return code.setCe((c) => ({ ...c, editor: ed.insert(c.editor, clean) }));
-    if (overlay?.kind === "agent-edit" || overlay?.kind === "nota-edit") {
+    if (overlay?.kind === "agent-edit" || overlay?.kind === "note-edit") {
       setOverlay({ ...overlay, ce: { ...overlay.ce, editor: ed.insert(overlay.ce.editor, clean) } });
     } else if (overlay?.kind === "prompt") {
       setOverlay({ ...overlay, editor: ed.insert(overlay.editor, clean.replace(/\n/g, "")) });
@@ -98,7 +98,7 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     const page = Math.max(1, screen.chatH - 3);
     if (key.ctrl && input === "k") return setOverlay({ kind: "palette", query: "", index: 0 });
     if (key.ctrl && input === "g") return agents.openAgents();
-    if (key.ctrl && input === "p") return setOverlay({ kind: "notas", index: 0, list: listNotas() });
+    if (key.ctrl && input === "p") return setOverlay({ kind: "notes", index: 0, list: listNotes() });
     if (key.ctrl && input === "r") {
       setOverlay({ kind: "restart", msg: "git pull..." });
       void updateFromGitAsync((msg) => setOverlay((o) => (o?.kind === "restart" ? { ...o, msg } : o))).then((final) => {
@@ -114,9 +114,9 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     if (key.ctrl && input === "l") return logs.streamRef.current ? view.setFocus(focus === "logs" ? "input" : "logs") : void logs.openLogs("");
     if (key.ctrl && input === "t") return ws.cycleTheme();
     if (key.ctrl && input === "n") return ws.newConversation();
-    if (key.ctrl && input === "d") return setOverlay({ kind: "painel", data: painelHoje() });
+    if (key.ctrl && input === "d") return setOverlay({ kind: "dashboard", data: dashboardToday() });
     // Without the kitty protocol ctrl+h is "\b" (ctrlH); with it, ctrl+h and ctrl+backspace come with key.ctrl.
-    if (ctrlH || (key.ctrl && input === "h") || (key.ctrl && key.backspace)) return setOverlay({ kind: "historico", data: historicoHoje(), scroll: 0 });
+    if (ctrlH || (key.ctrl && input === "h") || (key.ctrl && key.backspace)) return setOverlay({ kind: "history", data: historyToday(), scroll: 0 });
     // alt+v is the same as ctrl+v: Windows Terminal swallows ctrl+v with an image-only clipboard.
     if ((key.ctrl || key.meta) && input.toLowerCase() === "v" && !tab.permission) return void pasteFromClipboard(ctl);
     if (key.meta && /^[1-9]$/.test(input)) return ws.switchTab(Number(input) - 1);

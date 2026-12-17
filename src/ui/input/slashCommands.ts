@@ -10,7 +10,7 @@ import { nextEffort } from "../app/commands.js";
 import type { Ctl } from "../app/controller.js";
 import * as ed from "../editor.js";
 import { openModels } from "./models.js";
-import { showTrace, showUsage } from "./gastos.js";
+import { showTrace, showUsage } from "./reports.js";
 import { runRequest } from "./req.js";
 import { deepseekReport } from "./actions.js";
 import { isDeepseekModel } from "../../providers/deepseek.js";
@@ -67,7 +67,7 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
     case "tickets":
     case "ticket":
       if (arg === "on" || arg === "off") ws.setTickets(arg === "on");
-      else tickets.openTickets(arg === "todos" || arg === "all" || arg === "historico" || arg === "histórico");
+      else tickets.openTickets(arg === "todos" || arg === "all" || arg === "history" || arg === "histórico");
       return true;
     case "economia":
     case "economy":
@@ -148,7 +148,7 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
     case "filter":
       ws.setRedact(arg === "on" || arg === "ligar" ? true : arg === "off" || arg === "desligar" ? false : undefined);
       return true;
-    case "painel":
+    case "dashboard":
       dispatch({ type: "toggle-sidebar" });
       return true;
     case "ajuda":

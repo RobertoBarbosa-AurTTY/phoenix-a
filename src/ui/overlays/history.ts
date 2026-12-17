@@ -1,5 +1,5 @@
-/** The ctrl+h panel: today's requests of every AI, newest last (lib/historico.ts). */
-import type { Historico } from "../../lib/historico.js";
+/** The ctrl+h panel: today's requests of every AI, newest last (lib/history.ts). */
+import type { History } from "../../lib/history.js";
 import { type Row, blankRow } from "../../text/segments.js";
 import { boxRows } from "../chrome.js";
 import { type OverlayContext, boxWidths } from "./context.js";
@@ -17,13 +17,13 @@ const cut = (s: string, w: number) => (s.length > w ? s.slice(0, w - 1) + "…" 
  * (screen.ts), 2 of border, 2 of header, 2 for the "mais antigos/novos" markers and the tail
  * (rule, one row per AI, blank, hint).
  */
-export const historicoRoom = (h: Historico, chatH: number) => Math.max(3, chatH - 3 - 2 - 2 - 2 - (h.resumo.length + 3));
+export const historyRoom = (h: History, chatH: number) => Math.max(3, chatH - 3 - 2 - 2 - 2 - (h.resumo.length + 3));
 
 /** The largest scroll (lines hidden below the newest one). */
-export const historicoMaxScroll = (h: Historico, chatH: number) => Math.max(0, h.linhas.length - historicoRoom(h, chatH));
+export const historyMaxScroll = (h: History, chatH: number) => Math.max(0, h.linhas.length - historyRoom(h, chatH));
 
 /** `scroll` = how many of the newest lines are hidden below (0 shows the newest). */
-export function historicoRows(h: Historico, scroll: number, ctx: OverlayContext): Row[] {
+export function historyRows(h: History, scroll: number, ctx: OverlayContext): Row[] {
   const { t, chatOuterW, chatH } = ctx;
   const boxW = Math.max(boxWidths(ctx).boxW, Math.min(100, chatOuterW - 4));
   const inner = boxW - 4;
@@ -56,8 +56,8 @@ export function historicoRows(h: Historico, scroll: number, ctx: OverlayContext)
   }
   tail.push(blankRow(), { segs: [{ text: cut("↑↓ pgup pgdn rolar · home início · end fim · outra tecla fecha", inner), fg: t.dim }] });
 
-  const room = historicoRoom(h, chatH);
-  const end = h.linhas.length - Math.min(scroll, historicoMaxScroll(h, chatH));
+  const room = historyRoom(h, chatH);
+  const end = h.linhas.length - Math.min(scroll, historyMaxScroll(h, chatH));
   const start = Math.max(0, end - room);
   const linhas = h.linhas.slice(start, end);
   const body: Row[] = [...head];

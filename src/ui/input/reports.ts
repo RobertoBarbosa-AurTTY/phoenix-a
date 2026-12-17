@@ -3,7 +3,7 @@
  * the sync database answers, else from this computer's own history.
  */
 import { defaultEngine, syncConfigured } from "../../lib/sync.js";
-import { rastroMarkdown, readLastCalls } from "../../lib/trace.js";
+import { traceMarkdown, readLastCalls } from "../../lib/trace.js";
 import { readUsage, reportMarkdown, summarize } from "../../lib/usage.js";
 import type { Ctl } from "../app/controller.js";
 
@@ -30,5 +30,5 @@ export function showTrace(ctl: Ctl, arg: string): void {
   const { tab, dispatch, notice } = ctl.core;
   const limit = arg ? Number(arg) : 20;
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) return notice("use: /rastro (20 chamadas) ou /rastro <1–100>", "error");
-  dispatch({ type: "add-report", tabId: tab.id, text: rastroMarkdown(readLastCalls(limit), limit) });
+  dispatch({ type: "add-report", tabId: tab.id, text: traceMarkdown(readLastCalls(limit), limit) });
 }

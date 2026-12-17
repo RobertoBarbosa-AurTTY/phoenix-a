@@ -13,9 +13,9 @@ import type { OverlayContext } from "./context.js";
 import { fileEditorRows } from "./fileEditor.js";
 import { flowsRows } from "./flows.js";
 import { modelsRows } from "./models.js";
-import { notaEditRows, notasRows } from "./notas.js";
-import { historicoRows } from "./historico.js";
-import { painelRows } from "./painel.js";
+import { noteEditRows, notesRows } from "./notes.js";
+import { historyRows } from "./history.js";
+import { dashboardRows } from "./dashboard.js";
 import { helpRows, paletteRows, promptRows, restartRows } from "./simple.js";
 import { sourceRows } from "./source.js";
 import { ticketsRows } from "./tickets.js";
@@ -29,10 +29,10 @@ export function overlayRows(o: Overlay, ctx: OverlayContext): Row[] {
       return sourceRows(o.path, o.line, ctx);
     case "agent-edit":
       return fileEditorRows(o, ctx);
-    case "notas":
-      return notasRows(o, ctx);
-    case "nota-edit":
-      return notaEditRows(o, ctx);
+    case "notes":
+      return notesRows(o, ctx);
+    case "note-edit":
+      return noteEditRows(o, ctx);
     case "flows":
       return flowsRows(o.index, ctx);
     case "tickets":
@@ -47,10 +47,10 @@ export function overlayRows(o: Overlay, ctx: OverlayContext): Row[] {
       return promptRows(o, ctx);
     case "restart":
       return restartRows(o, ctx);
-    case "painel":
-      return painelRows(o.data, ctx);
-    case "historico":
-      return historicoRows(o.data, o.scroll, ctx);
+    case "dashboard":
+      return dashboardRows(o.data, ctx);
+    case "history":
+      return historyRows(o.data, o.scroll, ctx);
     case "help":
       return helpRows(ctx);
   }

@@ -1,7 +1,7 @@
 import type { LogStream } from "../lib/logs.js";
 import { I } from "../ui/icons.js";
 import { linkify } from "../lib/sourceRefs.js";
-import { placar } from "../lib/testes.js";
+import { scoreboard } from "../lib/testRunner.js";
 import { type Row, type Seg, fit, segsWidth } from "../text/segments.js";
 import type { Theme } from "../theme.js";
 
@@ -25,13 +25,13 @@ export function shownLines(stream: LogStream, errorsOnly: boolean): number[] {
 export function logsRows(stream: LogStream, view: LogsView, cols: number, height: number, cwd: string, t: Theme): Row[] {
   const shown = shownLines(stream, view.errorsOnly);
   const errors = stream.lines.filter((l) => l.level === "error").length;
-  const score = stream.testes ? placar(stream.lines.map((l) => l.text)) : undefined;
+  const score = stream.testes ? scoreboard(stream.lines.map((l) => l.text)) : undefined;
   const head: Seg[] = [
     { text: ` ${I.console} ${stream.testes ? "testes" : "logs"} `, fg: view.focused ? t.accent : t.white, bold: true },
     ...(stream.testes
       ? score
         ? [{ text: `✓ ${score.pass} `, fg: t.green, bold: true }, { text: `✗ ${score.fail}  `, fg: score.fail ? t.red : t.dim, bold: true }]
-        : [{ text: stream.live ? "rodando…  " : "sem placar  ", fg: t.yellow }]
+        : [{ text: stream.live ? "rodando…  " : "sem scoreboard  ", fg: t.yellow }]
       : []),
     { text: stream.spec, fg: t.text },
     { text: stream.live ? "  ● ao vivo" : "  ○ parado", fg: stream.live ? t.green : t.dim },

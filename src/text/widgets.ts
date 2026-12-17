@@ -205,7 +205,7 @@ export function boxTableRows(lines: string[], cols: number, t: Theme, cell: (tex
 // ------------------------------------------------------------ callouts
 
 export const CALLOUTS: Record<string, { icon: string; label: string; color: (t: Theme) => string }> = {
-  NOTE: { icon: "ℹ", label: "Nota", color: (t) => t.blue },
+  NOTE: { icon: "ℹ", label: "Note", color: (t) => t.blue },
   TIP: { icon: "✦", label: "Dica", color: (t) => t.green },
   IMPORTANT: { icon: "◆", label: "Importante", color: (t) => t.purple },
   WARNING: { icon: "⚠", label: "Atenção", color: (t) => t.yellow },

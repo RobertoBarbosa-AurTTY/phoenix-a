@@ -329,7 +329,7 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
 ## Log triage MCP (optional)
 
 Reading a big log just to find out which errors are in it costs a lot of Claude tokens.
-`mcp/triagem.ts` is an MCP server that does that groundwork outside Claude, with free NVIDIA API
+`mcp/triage.ts` is an MCP server that does that groundwork outside Claude, with free NVIDIA API
 models, so Claude only investigates what is new. In a test, 700 log lines became a list of 5 groups.
 
 | Tool | What it does |
@@ -350,7 +350,7 @@ models, so Claude only investigates what is new. In a test, 700 log lines became
 mkdir -p ~/.config/triagem && (umask 077; echo "NVIDIA_API_KEY=nvapi-..." > ~/.config/triagem/env)
 claude mcp add -s user triagem -- deno run -q --no-lock --node-modules-dir=none \
   --allow-read --allow-write=$HOME/.cache/triagem --allow-env \
-  --allow-net=integrate.api.nvidia.com,localhost:11434 "$PWD/mcp/triagem.ts"
+  --allow-net=integrate.api.nvidia.com,localhost:11434 "$PWD/mcp/triage.ts"
 ```
 
 Then add to your `CLAUDE.md`: *before reading a big log, use `triagem.triar_log`; before

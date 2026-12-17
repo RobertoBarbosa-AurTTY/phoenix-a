@@ -234,7 +234,7 @@ created on first use.
 
 `lib/usage.ts`: `useSessions` appends one line per answer to `~/.local/state/phoenix-a/usage.jsonl`
 (model, provider, tokens, price when there is one, duration, machine, project). Sync uploads new
-lines to the `usage` table (ids make re-uploads harmless). `/gastos [dias]` (`ui/input/gastos.ts`)
+lines to the `usage` table (ids make re-uploads harmless). `/gastos [dias]` (`ui/input/reports.ts`)
 reads every machine's rows from the database, or only the local file without one, and shows
 `reportMarkdown(summarize(...))` as a Markdown message (`add-report`).
 

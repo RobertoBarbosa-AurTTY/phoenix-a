@@ -6,7 +6,7 @@
  * - ~/.cache/deepseek/uso.jsonl (mcp/deepseek.ts): one line per call of the MCP, keys A/B (free)
  *   and "pago" (delegar_codigo). Older lines have no tokens; they count as calls only.
  * - free-quota.json (lib/freeQuota.ts): requests of the `free` tabs on key A, per UTC day.
- * - ~/.cache/deepseek/delegacoes.jsonl (lib/delegacoes.ts): the lifecycle of each delegar_codigo patch.
+ * - ~/.cache/deepseek/delegacoes.jsonl (lib/delegations.ts): the lifecycle of each delegar_codigo patch.
  *
  * "Economia" prices the DeepSeek and free tokens as if Claude Opus 5.5 had done the work
  * through the API, minus what DeepSeek really charged. Claude itself is billed by the plan;
@@ -15,7 +15,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type DelegacaoEvento, type DelegacaoResumo, readDelegacoes, resumirDelegacoes } from "./delegacoes.js";
+import { type DelegationEvent, type DelegationSummary, readDelegations, summarizeDelegations } from "./delegations.js";
 import { FREE_DAILY_LIMIT, freeQuota, freeResetLabel, utcDay } from "./freeQuota.js";
 import { readUsage } from "./usage.js";
 import type { UsageRow } from "./syncStore.js";
@@ -54,7 +54,7 @@ export interface McpLine {
   custo?: number;
 }
 
-export interface PainelLine {
+export interface DashboardLine {
   label: string;
   /** Answers (tabs) plus calls (MCP). */
   calls: number;
@@ -67,15 +67,15 @@ export interface PainelLine {
   quota?: { used: number; limit: number };
 }
 
-export interface Painel {
+export interface Dashboard {
   day: string;
-  lines: PainelLine[];
+  lines: DashboardLine[];
   paidUsd: number;
   /** DeepSeek + free priced as Claude Opus, minus what DeepSeek charged. */
   savedUsd: number;
   freeReset: string;
   /** Scorecard of delegar_codigo: today and the last 30 days (a single day is too small a sample). */
-  delegacoes: { hoje: DelegacaoResumo; dias30: DelegacaoResumo };
+  delegacoes: { hoje: DelegationSummary; dias30: DelegationSummary };
 }
 
 export function readMcpUsage(file = mcpUsageFile): McpLine[] {
@@ -100,12 +100,12 @@ export function readMcpUsage(file = mcpUsageFile): McpLine[] {
 const localDayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Pure: tests feed rows directly. `freeTabsUtc` is the key-A count of the free tabs for the UTC day. */
-export function buildPainel(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: number, now = new Date(), delegacoes: DelegacaoEvento[] = []): Painel {
+export function buildDashboard(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: number, now = new Date(), delegacoes: DelegationEvent[] = []): Dashboard {
   const today = localDayKey(now);
   const todayUtc = utcDay(now);
   const isToday = (iso: string) => localDayKey(new Date(iso)) === today;
 
-  const blank = (label: string, paid: number | null): PainelLine => ({ label, calls: 0, tokens: 0, paid, claudeEquiv: 0 });
+  const blank = (label: string, paid: number | null): DashboardLine => ({ label, calls: 0, tokens: 0, paid, claudeEquiv: 0 });
   const claude = blank("Claude (plano)", null);
   const deepseek = blank("DeepSeek pago", 0);
   const freeA = blank("Free A", 0);
@@ -151,11 +151,11 @@ export function buildPainel(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: numbe
     paidUsd,
     savedUsd,
     freeReset: freeResetLabel(now),
-    delegacoes: { hoje: resumirDelegacoes(delegacoes, startOfToday), dias30: resumirDelegacoes(delegacoes, since30) },
+    delegacoes: { hoje: summarizeDelegations(delegacoes, startOfToday), dias30: summarizeDelegations(delegacoes, since30) },
   };
 }
 
 /** Today's panel from the files of this machine. */
-export function painelHoje(now = new Date()): Painel {
-  return buildPainel(readUsage(), readMcpUsage(), freeQuota(now).total, now, readDelegacoes());
+export function dashboardToday(now = new Date()): Dashboard {
+  return buildDashboard(readUsage(), readMcpUsage(), freeQuota(now).total, now, readDelegations());
 }

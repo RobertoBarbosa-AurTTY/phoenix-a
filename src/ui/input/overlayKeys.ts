@@ -10,7 +10,7 @@ import { tildePath } from "../../lib/system.js";
 import { agentId, createAgent } from "../../lib/agents.js";
 import { createFlow } from "../../lib/flows.js";
 import { clipboardText } from "../../lib/image.js";
-import { corrigirTexto, createNota, listNotas } from "../../lib/notas.js";
+import { fixText, createNote, listNotes } from "../../lib/notes.js";
 import { pushTicketNow } from "../../lib/sync.js";
 import { openTicket } from "../../lib/tickets.js";
 import type { Ctl } from "../app/controller.js";
@@ -19,7 +19,7 @@ import type { Screen } from "../app/screen.js";
 import type { InkKey, Overlay } from "../app/types.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
-import { historicoMaxScroll, historicoRoom } from "../overlays/historico.js";
+import { historyMaxScroll, historyRoom } from "../overlays/history.js";
 import { ticketsShown } from "../overlays/index.js";
 
 const up = (key: InkKey, input: string) => key.upArrow || input === "k";
@@ -43,7 +43,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     if (next) setOverlay({ ...o, ce: { ...o.ce, editor: next } });
     return;
   }
-  if (o.kind === "nota-edit") {
+  if (o.kind === "note-edit") {
     const path = o.path;
     if (key.escape) {
       if (o.ce.editor.value !== o.ce.original) {
@@ -53,8 +53,8 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
           return setOverlay({ ...o, error: `não consegui salvar: ${(err as Error).message}` });
         }
       }
-      const list = listNotas();
-      return setOverlay({ kind: "notas", index: Math.max(0, list.findIndex((n) => n.path === path)), list });
+      const list = listNotes();
+      return setOverlay({ kind: "notes", index: Math.max(0, list.findIndex((n) => n.path === path)), list });
     }
     if (key.ctrl && input === "s") {
       try {
@@ -69,8 +69,8 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
       if (o.busy) return;
       const texto = o.ce.editor.value;
       setOverlay({ ...o, busy: true, error: undefined });
-      const same = (cur: Overlay | null) => (cur?.kind === "nota-edit" && cur.path === path ? cur : undefined);
-      void corrigirTexto(texto).then(
+      const same = (cur: Overlay | null) => (cur?.kind === "note-edit" && cur.path === path ? cur : undefined);
+      void fixText(texto).then(
         (fixed) =>
           setOverlay((cur) => {
             const c = same(cur);
@@ -94,7 +94,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
       void clipboardText().then((txt) => {
         if (txt)
           setOverlay((cur) =>
-            cur?.kind === "nota-edit" && cur.path === path ? { ...cur, ce: { ...cur.ce, editor: ed.insert(cur.ce.editor, normalizeNewlines(txt)) } } : cur,
+            cur?.kind === "note-edit" && cur.path === path ? { ...cur, ce: { ...cur.ce, editor: ed.insert(cur.ce.editor, normalizeNewlines(txt)) } } : cur,
           );
       });
       return;
@@ -103,11 +103,11 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     if (next) setOverlay({ ...o, ce: { ...o.ce, editor: next }, error: undefined });
     return;
   }
-  if (o.kind === "notas") {
+  if (o.kind === "notes") {
     if (key.escape || (key.ctrl && input === "p")) return setOverlay(null);
     if (up(key, input)) return setOverlay({ ...o, index: Math.max(0, o.index - 1) });
     if (down(key, input)) return setOverlay({ ...o, index: Math.max(0, Math.min(o.list.length - 1, o.index + 1)) });
-    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-nota", title: "Título da nota", editor: ed.emptyEditor });
+    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-note", title: "Título da nota", editor: ed.emptyEditor });
     const sel = o.list[o.index];
     if (!sel) return;
     if (key.return) return openNota(ctl, sel.path);
@@ -115,14 +115,14 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
   }
   if (o.kind === "restart") return;
   if (key.escape) return setOverlay(null);
-  if (o.kind === "historico") {
-    const max = historicoMaxScroll(o.data, screen.chatH);
-    const page = historicoRoom(o.data, screen.chatH) - 1;
+  if (o.kind === "history") {
+    const max = historyMaxScroll(o.data, screen.chatH);
+    const page = historyRoom(o.data, screen.chatH) - 1;
     const step = key.upArrow ? 1 : key.downArrow ? -1 : key.pageUp ? page : key.pageDown ? -page : key.home ? max : key.end ? -max : 0;
     if (!step) return setOverlay(null);
     return setOverlay({ ...o, scroll: Math.max(0, Math.min(max, o.scroll + step)) });
   }
-  if (o.kind === "help" || o.kind === "painel") return setOverlay(null);
+  if (o.kind === "help" || o.kind === "dashboard") return setOverlay(null);
 
   if (o.kind === "flows") {
     const list = flows.flows;
@@ -216,10 +216,10 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
 }
 
 /** A note open in the editor overlay. */
-function notaEditor(path: string, text: string): Extract<Overlay, { kind: "nota-edit" }> {
+function notaEditor(path: string, text: string): Extract<Overlay, { kind: "note-edit" }> {
   const name = basename(path);
   return {
-    kind: "nota-edit",
+    kind: "note-edit",
     path,
     title: name.replace(/\.md$/i, ""),
     ce: { editor: { value: text, cursor: 0 }, lang: "md", label: name, original: text },
@@ -299,10 +299,10 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
       core.notice(`${I.ticket} ticket #${created.id} aberto: ${created.title}`);
       return tickets.openTickets();
     }
-    case "new-nota": {
+    case "new-note": {
       let path: string;
       try {
-        path = createNota(value);
+        path = createNote(value);
       } catch (err) {
         return setOverlay({ ...o, error: (err as Error).message });
       }
