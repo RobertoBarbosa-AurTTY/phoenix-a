@@ -13,6 +13,7 @@ import type { OverlayContext } from "./context.js";
 import { fileEditorRows } from "./fileEditor.js";
 import { flowsRows } from "./flows.js";
 import { modelsRows } from "./models.js";
+import { notaEditRows, notasRows } from "./notas.js";
 import { historicoRows } from "./historico.js";
 import { painelRows } from "./painel.js";
 import { helpRows, paletteRows, promptRows } from "./simple.js";
@@ -28,6 +29,10 @@ export function overlayRows(o: Overlay, ctx: OverlayContext): Row[] {
       return sourceRows(o.path, o.line, ctx);
     case "agent-edit":
       return fileEditorRows(o, ctx);
+    case "notas":
+      return notasRows(o, ctx);
+    case "nota-edit":
+      return notaEditRows(o, ctx);
     case "flows":
       return flowsRows(o.index, ctx);
     case "tickets":

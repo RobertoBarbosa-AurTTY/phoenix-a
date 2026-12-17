@@ -7,6 +7,7 @@
 import type { Key } from "ink";
 import type { ClaudeSession } from "../../claude/session.js";
 import type { Historico } from "../../lib/historico.js";
+import type { Nota } from "../../lib/notas.js";
 import type { Painel } from "../../lib/painel.js";
 import type { TicketStatus } from "../../lib/tickets.js";
 import type { CodeEdit } from "../../view/codeEdit.js";
@@ -22,7 +23,7 @@ export type InkKey = Key;
 export type Focus = "input" | "chat" | "sidebar" | "logs";
 
 /** What a one-line prompt overlay is asking for; decides what ⏎ does with the text. */
-export type PromptPurpose = "new-tab" | "model" | "secret" | "new-agent" | "new-ticket" | "ticket-result" | "new-flow" | "deepseek-key" | "sandbase-key";
+export type PromptPurpose = "new-tab" | "model" | "secret" | "new-agent" | "new-ticket" | "ticket-result" | "new-flow" | "deepseek-key" | "sandbase-key" | "new-nota";
 
 /** Where the .md file editor returns on esc (and which list it reloads on save). */
 export type FileEditorBack = "agents" | "tickets" | "flows";
@@ -47,7 +48,11 @@ export type Overlay =
   /** A .md file (agent, ticket or flow) open in the code editor; esc goes back to its list. */
   | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string; back: FileEditorBack }
   /** Orchestration flows: run a manual one, edit or create. */
-  | { kind: "flows"; index: number };
+  | { kind: "flows"; index: number }
+  /** Notes list (ctrl+p): newest first, Enter opens the note in the editor. */
+  | { kind: "notas"; index: number; list: Nota[] }
+  /** A note open in the editor; esc saves if changed and returns to the list. */
+  | { kind: "nota-edit"; path: string; title: string; ce: Omit<CodeEdit, "target">; busy?: boolean; before?: string; error?: string };
 
 export type FileEditorOverlay = Extract<Overlay, { kind: "agent-edit" }>;
 

@@ -1,4 +1,6 @@
 /** Keys while an overlay is open: each overlay owns the keyboard until it closes. */
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { checkDeepseekKey, deepseekKeyPath, isDeepseekModel, saveDeepseekKey } from "../../providers/deepseek.js";
 import { tabModel } from "../../state/reducer.js";
 import { checkSandbaseKey, isFreeModel, sandbaseKeyPath, saveSandbaseKey } from "../../providers/sandbase.js";
@@ -8,6 +10,7 @@ import { tildePath } from "../../lib/system.js";
 import { agentId, createAgent } from "../../lib/agents.js";
 import { createFlow } from "../../lib/flows.js";
 import { clipboardText } from "../../lib/image.js";
+import { corrigirTexto, createNota, listNotas } from "../../lib/notas.js";
 import { pushTicketNow } from "../../lib/sync.js";
 import { openTicket } from "../../lib/tickets.js";
 import type { Ctl } from "../app/controller.js";
@@ -38,6 +41,76 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     }
     const next = codeKey(o.ce.editor, input, key);
     if (next) setOverlay({ ...o, ce: { ...o.ce, editor: next } });
+    return;
+  }
+  if (o.kind === "nota-edit") {
+    const path = o.path;
+    if (key.escape) {
+      if (o.ce.editor.value !== o.ce.original) {
+        try {
+          writeFileSync(path, o.ce.editor.value);
+        } catch (err) {
+          return setOverlay({ ...o, error: `não consegui salvar: ${(err as Error).message}` });
+        }
+      }
+      const list = listNotas();
+      return setOverlay({ kind: "notas", index: Math.max(0, list.findIndex((n) => n.path === path)), list });
+    }
+    if (key.ctrl && input === "s") {
+      try {
+        writeFileSync(path, o.ce.editor.value);
+      } catch (err) {
+        return setOverlay({ ...o, error: `não consegui salvar: ${(err as Error).message}` });
+      }
+      setOverlay({ ...o, ce: { ...o.ce, original: o.ce.editor.value }, error: undefined });
+      return notice(`${I.save} salvo`);
+    }
+    if (key.ctrl && input === "r") {
+      if (o.busy) return;
+      const texto = o.ce.editor.value;
+      setOverlay({ ...o, busy: true, error: undefined });
+      const same = (cur: Overlay | null) => (cur?.kind === "nota-edit" && cur.path === path ? cur : undefined);
+      void corrigirTexto(texto).then(
+        (fixed) =>
+          setOverlay((cur) => {
+            const c = same(cur);
+            if (!c) return cur;
+            return { ...c, busy: false, before: c.ce.editor.value, error: undefined, ce: { ...c.ce, editor: { value: fixed, cursor: 0 } } };
+          }),
+        (err) =>
+          setOverlay((cur) => {
+            const c = same(cur);
+            if (!c) return cur;
+            return { ...c, busy: false, error: (err as Error).message || "falha ao corrigir" };
+          }),
+      );
+      return;
+    }
+    if (key.ctrl && input === "z") {
+      if (o.before === undefined) return;
+      return setOverlay({ ...o, before: undefined, error: undefined, ce: { ...o.ce, editor: { value: o.before, cursor: 0 } } });
+    }
+    if (key.ctrl && input === "v") {
+      void clipboardText().then((txt) => {
+        if (txt)
+          setOverlay((cur) =>
+            cur?.kind === "nota-edit" && cur.path === path ? { ...cur, ce: { ...cur.ce, editor: ed.insert(cur.ce.editor, normalizeNewlines(txt)) } } : cur,
+          );
+      });
+      return;
+    }
+    const next = codeKey(o.ce.editor, input, key);
+    if (next) setOverlay({ ...o, ce: { ...o.ce, editor: next }, error: undefined });
+    return;
+  }
+  if (o.kind === "notas") {
+    if (key.escape || (key.ctrl && input === "p")) return setOverlay(null);
+    if (up(key, input)) return setOverlay({ ...o, index: Math.max(0, o.index - 1) });
+    if (down(key, input)) return setOverlay({ ...o, index: Math.max(0, Math.min(o.list.length - 1, o.index + 1)) });
+    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-nota", title: "Título da nota", editor: ed.emptyEditor });
+    const sel = o.list[o.index];
+    if (!sel) return;
+    if (key.return) return openNota(ctl, sel.path);
     return;
   }
   if (key.escape) return setOverlay(null);
@@ -141,6 +214,28 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
   if (next) setOverlay({ ...o, editor: next, error: undefined });
 }
 
+/** A note open in the editor overlay. */
+function notaEditor(path: string, text: string): Extract<Overlay, { kind: "nota-edit" }> {
+  const name = basename(path);
+  return {
+    kind: "nota-edit",
+    path,
+    title: name.replace(/\.md$/i, ""),
+    ce: { editor: { value: text, cursor: 0 }, lang: "md", label: name, original: text },
+  };
+}
+
+/** Reads the note and opens it in the editor; a read error becomes a chat notice. */
+function openNota(ctl: Ctl, path: string): void {
+  let text = "";
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return ctl.core.notice(`não consegui ler ${path}`, "error");
+  }
+  ctl.view.setOverlay(notaEditor(path, text));
+}
+
 /** ⏎ in a one-line prompt: what happens depends on what it was asking for. */
 function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
   const { view, core, workspace: ws, agents, tickets, flows, files } = ctl;
@@ -202,6 +297,15 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
       tickets.reloadTickets();
       core.notice(`${I.ticket} ticket #${created.id} aberto: ${created.title}`);
       return tickets.openTickets();
+    }
+    case "new-nota": {
+      let path: string;
+      try {
+        path = createNota(value);
+      } catch (err) {
+        return setOverlay({ ...o, error: (err as Error).message });
+      }
+      return openNota(ctl, path);
     }
     case "ticket-result": {
       const target = tickets.allTickets.find((x) => x.id === o.ticket);

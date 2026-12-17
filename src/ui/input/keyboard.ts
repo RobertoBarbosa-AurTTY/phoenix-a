@@ -4,7 +4,7 @@
  *   2. ctrl+q / ctrl+c always work;
  *   3. an open overlay takes every other key (overlayKeys.ts);
  *   4. the bubble code editor, while open;
- *   5. global shortcuts (^k ^g ^b ^l ^t ^n ^v ^h, alt+1…9, ⇧tab, pgup/pgdn);
+ *   5. global shortcuts (^k ^g ^b ^l ^t ^n ^v ^h ^p, alt+1…9, ⇧tab, pgup/pgdn);
  *   6. a pending permission request (s / S / n / e);
  *   7. the focused pane (paneKeys.ts).
  * Pasted text (bracketed paste) and F1 (read from raw stdin) are handled here too.
@@ -18,6 +18,7 @@ import type { Screen } from "../app/screen.js";
 import * as ed from "../editor.js";
 import { pasteFromClipboard, pasteText, submit } from "./composer.js";
 import { historicoHoje } from "../../lib/historico.js";
+import { listNotas } from "../../lib/notas.js";
 import { painelHoje } from "../../lib/painel.js";
 import { overlayKeys } from "./overlayKeys.js";
 import { chatKeys, codeEditKeys, cycleFocus, inputKeys, logsKeys, sidebarKeys } from "./paneKeys.js";
@@ -47,7 +48,7 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
   usePaste((text) => {
     const clean = normalizeNewlines(text);
     if (code.codeEdit) return code.setCe((c) => ({ ...c, editor: ed.insert(c.editor, clean) }));
-    if (overlay?.kind === "agent-edit") {
+    if (overlay?.kind === "agent-edit" || overlay?.kind === "nota-edit") {
       setOverlay({ ...overlay, ce: { ...overlay.ce, editor: ed.insert(overlay.ce.editor, clean) } });
     } else if (overlay?.kind === "prompt") {
       setOverlay({ ...overlay, editor: ed.insert(overlay.editor, clean.replace(/\n/g, "")) });
@@ -96,6 +97,7 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     const page = Math.max(1, screen.chatH - 3);
     if (key.ctrl && input === "k") return setOverlay({ kind: "palette", query: "", index: 0 });
     if (key.ctrl && input === "g") return agents.openAgents();
+    if (key.ctrl && input === "p") return setOverlay({ kind: "notas", index: 0, list: listNotas() });
     if (key.ctrl && input === "b") return dispatch({ type: "toggle-sidebar" });
     if (key.ctrl && input === "l") return logs.streamRef.current ? view.setFocus(focus === "logs" ? "input" : "logs") : void logs.openLogs("");
     if (key.ctrl && input === "t") return ws.cycleTheme();
