@@ -22,6 +22,8 @@ export function useViewState() {
   const history = useRef<string[]>([]);
   const historyPos = useRef(-1);
   /** Images pasted with ctrl+v, per tab id, sent with the next message. */
+  /** Long pastes folded to a marker in the input (`[colado #1 · 54 linhas]` → full text), expanded on send. */
+  const pastes = useRef(new Map<string, string>());
   const [attachments, setAttachments] = useState<Record<string, ImageAttachment[]>>({});
   /** Message the next send replies to, per tab id. Cleared on send. */
   const [replyTo, setReplyTo] = useState<Record<string, ReplyRef | undefined>>({});
@@ -67,7 +69,7 @@ export function useViewState() {
 
   return {
     focus, setFocus, overlay, setOverlay,
-    editor, setEditor, drafts, history, historyPos, attachments, setAttachments, replyTo, setReplyTo, clearReply,
+    editor, setEditor, drafts, history, historyPos, pastes, attachments, setAttachments, replyTo, setReplyTo, clearReply,
     asideOn, toggleAside, clearAside,
     suggestIndex, setSuggestIndex, dismissed, setDismissed, files, setFiles,
     scroll, setScroll, selectedTool, setSelectedTool, copied, setCopied,

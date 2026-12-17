@@ -5,13 +5,16 @@
 import { useEffect, useRef, useState } from "react";
 import { LogStream, dockerContainers } from "../../lib/logs.js";
 import { findRefs, shortPath } from "../../lib/sourceRefs.js";
+import { detectTestCommand, discoveryPrompt, falhas, parseTesteCmd, placar, saveTestCommand, savedTestCommand, unsafeDeno } from "../../lib/testes.js";
+import type { Tab } from "../../state/types.js";
+import type { Flows } from "./useFlows.js";
 import type { LogsView } from "../../view/logsRows.js";
 import type { AppCore } from "./useAppCore.js";
 import type { Sessions } from "./useSessions.js";
 import type { ViewState } from "./useViewState.js";
 
-export function useLogsPanel(core: AppCore, view: ViewState, sessions: Sessions) {
-  const { dispatch, tab, notice } = core;
+export function useLogsPanel(core: AppCore, view: ViewState, sessions: Sessions, flows: Flows) {
+  const { dispatch, tab, notice, findTab } = core;
   const streamRef = useRef<LogStream | undefined>(undefined);
   /** Bumped on every new log line, to re-render. */
   const [, setTick] = useState(0);
@@ -39,12 +42,75 @@ export function useLogsPanel(core: AppCore, view: ViewState, sessions: Sessions)
             : "nenhum container rodando · use /logs <comando>, ex.: /logs tail -f app.log",
         );
     }
+    startStream(target, list.includes(target));
+  }
+
+  function startStream(spec: string, isContainer: boolean, testes = false, cwd = tab.cwd) {
     streamRef.current?.stop();
-    const stream = new LogStream(target, list.includes(target), tab.cwd, () => setTick((n) => n + 1));
+    const stream = new LogStream(spec, isContainer, cwd, () => setTick((n) => n + 1));
+    stream.testes = testes;
     streamRef.current = stream;
     stream.start();
     setLogsView({ errorsOnly: false, scroll: 0, focused: true, selected: undefined });
     view.setFocus("logs");
+  }
+
+  /**
+   * `/teste <comando>` runs and saves that command for this folder; `/teste` uses the saved one,
+   * then the project's `test` task, and without either asks the agent to find a safe one;
+   * `/teste novo` forgets the saved command and asks the agent again.
+   */
+  function openTests(spec: string) {
+    const arg = spec.trim();
+    const target = tab;
+    if (arg === "novo") {
+      saveTestCommand(target.cwd, undefined);
+      return void discoverTests(target);
+    }
+    if (arg) saveTestCommand(target.cwd, arg);
+    const cmd = arg || savedTestCommand(target.cwd) || detectTestCommand(target.cwd);
+    if (cmd) return startStream(cmd, false, true, target.cwd);
+    void discoverTests(target);
+  }
+
+  /** The agent of the tab reads the repository and answers with a safe command (TESTE_CMD: …). */
+  async function discoverTests(target: Tab) {
+    if (target.mode === "chat") return notice("para achar os testes o agente precisa de ferramentas: troque para AGENTE (⇧tab) e rode /teste de novo", "error");
+    if (target.busy) return notice("espere a resposta atual terminar e rode /teste de novo", "error");
+    notice(`${target.name}: sem task \`test\`, o agente vai procurar os testes seguros do projeto…`);
+    view.setFocus("input");
+    const ok = await flows.askAndWait(target.id, discoveryPrompt(target.cwd));
+    const last = [...(findTab(target.id)?.blocks ?? [])].reverse().find((b) => b.kind === "text");
+    const cmd = ok && last?.kind === "text" ? parseTesteCmd(last.text) : undefined;
+    if (!cmd) return notice("o agente não achou um comando de teste seguro · use /teste <comando>", "error", target.id);
+    if (unsafeDeno(cmd)) return notice(`não rodei: o comando libera rede/escrita (${cmd}) · /teste novo pede de novo`, "error", target.id);
+    saveTestCommand(target.cwd, cmd);
+    notice(`comando de teste salvo para ${target.name} (/teste novo procura de novo)`, "info", target.id);
+    startStream(cmd, false, true, target.cwd);
+  }
+
+  /** Sends every failure of the last test run to Claude. */
+  function fixTests() {
+    const stream = streamRef.current;
+    if (!stream) return;
+    const lines = stream.lines.map((l) => l.text);
+    const score = placar(lines);
+    if (score && !score.fail) return notice("nenhum teste falhando na última execução");
+    const excerpt = falhas(lines);
+    const files = [...new Set(findRefs(excerpt, tab.cwd).map((r) => `${shortPath(r.path, tab.cwd)}:${r.line}`))];
+    const text = [
+      `Os testes de \`${stream.spec}\` estão falhando${score ? ` (${score.fail} de ${score.pass + score.fail})` : ""}. Ache a causa raiz de cada falha e proponha a correção; não mude o teste para ele passar, a menos que o teste esteja errado (diga por quê).`,
+      "```",
+      excerpt,
+      "```",
+      ...(files.length ? [`Arquivos citados: ${files.join(", ")}`] : []),
+    ].join("\n");
+    view.setFocus("input");
+    if (tab.busy) {
+      dispatch({ type: "queue", tabId: tab.id, item: { text } });
+      return notice("correção dos testes entrou na fila");
+    }
+    sessions.send(tab, text);
   }
 
   function closeLogs() {
@@ -82,7 +148,7 @@ export function useLogsPanel(core: AppCore, view: ViewState, sessions: Sessions)
   const toggleErrorsOnly = () => setLogsView((v) => ({ ...v, errorsOnly: !v.errorsOnly, scroll: 0 }));
 
   // `stream` is for rendering; handlers read `streamRef` so they see a stream opened or closed since.
-  return { stream: streamRef.current, streamRef, logsView, setLogsView, containers, openLogs, closeLogs, stopLogs, investigate, toggleErrorsOnly };
+  return { stream: streamRef.current, streamRef, logsView, setLogsView, containers, openLogs, openTests, fixTests, closeLogs, stopLogs, investigate, toggleErrorsOnly };
 }
 
 export type LogsPanel = ReturnType<typeof useLogsPanel>;

@@ -31,7 +31,7 @@ export function useController(initial: AppState) {
   const tickets = useTickets(core, view, flows, listeners);
   const agents = useAgents(core, view, sessions);
   const files = useFileEditor(core, view, { sessions, agents, tickets, flows });
-  const logs = useLogsPanel(core, view, sessions);
+  const logs = useLogsPanel(core, view, sessions, flows);
   const code = useCodeEdit(core, view, sessions);
   const workspace = useWorkspace(core, view, sessions);
   const sync = useSync(core, view, { sessions, agents, flows, tickets });

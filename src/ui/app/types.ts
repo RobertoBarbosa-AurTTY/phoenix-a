@@ -6,6 +6,7 @@
  */
 import type { Key } from "ink";
 import type { ClaudeSession } from "../../claude/session.js";
+import type { Historico } from "../../lib/historico.js";
 import type { Painel } from "../../lib/painel.js";
 import type { TicketStatus } from "../../lib/tickets.js";
 import type { CodeEdit } from "../../view/codeEdit.js";
@@ -32,6 +33,8 @@ export type Overlay =
   | { kind: "help" }
   /** ctrl+d: today's usage per backend, computed when it opens. */
   | { kind: "painel"; data: Painel }
+  /** ctrl+h (or ctrl+backspace): today's requests of every AI, with time and place. */
+  | { kind: "historico"; data: Historico; scroll: number }
   /** Preview of the code at a stack-trace location. */
   | { kind: "source"; path: string; line: number }
   | { kind: "prompt"; purpose: PromptPurpose; ticket?: number; status?: TicketStatus; title: string; editor: ed.Editor; error?: string; name?: string }

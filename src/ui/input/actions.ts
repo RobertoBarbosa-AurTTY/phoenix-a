@@ -24,6 +24,7 @@ import type { TicketStatus } from "../../lib/tickets.js";
 import { copyToClipboard } from "../../lib/clipboard.js";
 import { replyFromBlock } from "../../lib/reply.js";
 import { copyStore } from "../../text/markdown.js";
+import { EFFORTS } from "../app/commands.js";
 import type { Ctl } from "../app/controller.js";
 import type { Screen } from "../app/screen.js";
 import * as ed from "../editor.js";
@@ -61,6 +62,9 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return setOverlay({ kind: "help" });
     case "mode":
       return ws.toggleMode();
+    case "effort":
+      // econômico → médio → alto → econômico, the same as /esforco.
+      return ws.setEffort(EFFORTS[(EFFORTS.indexOf(state.effort) + 1) % EFFORTS.length]);
     case "palette":
       if (rest && overlay?.kind === "palette") {
         const item = screen.paletteFiltered[Number(rest)];
@@ -164,6 +168,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "logs": {
       if (rest === "errors") return logs.toggleErrorsOnly();
       if (rest === "investigate") return logs.investigate();
+      if (rest === "fix") return logs.fixTests();
       if (rest === "clear") return logs.streamRef.current?.clear();
       if (rest === "close") return logs.closeLogs();
       if (rest.startsWith("sel:")) {

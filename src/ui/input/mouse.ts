@@ -15,6 +15,7 @@ import type { Ctl } from "../app/controller.js";
 import { findHit } from "../app/hits.js";
 import { CHAT_TOP, type Screen } from "../app/screen.js";
 import { I } from "../icons.js";
+import { historicoMaxScroll } from "../overlays/historico.js";
 import { runAction } from "./actions.js";
 
 export function useMouse(ctl: Ctl, screen: Screen, emitter: EventEmitter | undefined) {
@@ -48,6 +49,9 @@ export function useMouse(ctl: Ctl, screen: Screen, emitter: EventEmitter | undef
       const stream = logs.streamRef.current;
       if (overlay?.kind === "palette") {
         setOverlay({ ...overlay, index: Math.max(0, Math.min(screen.paletteFiltered.length - 1, overlay.index + dir)) });
+      } else if (overlay?.kind === "historico") {
+        const max = historicoMaxScroll(overlay.data, chatH);
+        setOverlay({ ...overlay, scroll: Math.max(0, Math.min(max, overlay.scroll - dir * 3)) });
       } else if (stream && e.x >= chatX && e.y >= CHAT_TOP + chatH && e.y < CHAT_TOP + chatH + logsH) {
         const max = Math.max(0, shownLines(stream, logs.logsView.errorsOnly).length - (logsH - 1));
         logs.setLogsView((v) => ({ ...v, scroll: Math.max(0, Math.min(max, v.scroll - dir * 3)) }));
@@ -59,7 +63,7 @@ export function useMouse(ctl: Ctl, screen: Screen, emitter: EventEmitter | undef
       return;
     }
     if (e.kind !== "press" || e.button !== 0) return;
-    if (overlay?.kind === "help" || overlay?.kind === "painel") return setOverlay(null);
+    if (overlay?.kind === "help" || overlay?.kind === "painel" || overlay?.kind === "historico") return setOverlay(null);
     const hit = findHit(screen.hits, e.x, e.y);
     if (!hit) {
       if (overlay) setOverlay(null);

@@ -187,7 +187,16 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
     view.setOverlay({ kind: "flows", index: 0 });
   };
 
-  return { flows, reloadFlows, raiseTrigger, runFlow, skipFlow, runFlowNow, openFlows };
+  /** Sends `text` to the tab and resolves when that turn ends (true = no error). */
+  function askAndWait(tabId: string, text: string): Promise<boolean> {
+    const target = findTab(tabId);
+    if (!target) return Promise.resolve(false);
+    const done = new Promise<boolean>((resolve) => turnWaiters.current.set(tabId, resolve));
+    send(target, text);
+    return done;
+  }
+
+  return { flows, reloadFlows, raiseTrigger, runFlow, skipFlow, runFlowNow, openFlows, askAndWait };
 }
 
 export type Flows = ReturnType<typeof useFlows>;

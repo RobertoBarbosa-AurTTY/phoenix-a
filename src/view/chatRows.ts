@@ -85,7 +85,7 @@ export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): Cha
     rows.push(
       blankRow(),
       ...userBubble(
-        { kind: "user", id: `queued-${i}`, text: `${q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})`, reply: q.reply, aside: q.aside },
+        { kind: "user", id: `queued-${i}`, text: `${q.display ?? q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})`, reply: q.reply, aside: q.aside },
         { ...ctx, t: dimTheme(t) },
       ),
     );

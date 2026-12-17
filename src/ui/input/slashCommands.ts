@@ -129,6 +129,10 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
     case "log":
       void logs.openLogs(arg);
       return true;
+    case "teste":
+    case "testes":
+      logs.openTests(arg);
+      return true;
     case "trabalho":
     case "work": {
       const want = arg === "on" || arg === "ligar" ? true : arg === "off" || arg === "desligar" ? false : !isWorkProject(tab.cwd);

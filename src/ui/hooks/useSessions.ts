@@ -165,7 +165,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     return true;
   };
 
-  const send = (target: Tab, text: string, images: ImageAttachment[] = [], reply?: ReplyRef, aside = false) => {
+  const send = (target: Tab, text: string, images: ImageAttachment[] = [], reply?: ReplyRef, aside = false, display?: string) => {
     if (isDeepseekModel(tabModel(target, stateRef.current)) && !deepseekKey()) {
       core.notice("o DeepSeek precisa da sua chave de API: /deepseek abre um popup para informá-la (não passa pelo chat)", "error", target.id);
       return;
@@ -176,11 +176,11 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     }
     if (freeBlocked(target)) return;
     if (inflight.current.has(target.id)) {
-      dispatch({ type: "queue", tabId: target.id, item: { text, images, reply, aside } });
+      dispatch({ type: "queue", tabId: target.id, item: { text, images, reply, aside, display } });
       return;
     }
     inflight.current.add(target.id);
-    void deliver(target, text, images, reply, aside)
+    void deliver(target, text, images, reply, aside, display)
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
         core.notice(`não consegui preparar a mensagem: ${message}`, "error", target.id);
@@ -193,12 +193,12 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
    * the JSONL, then sends. An aside is sent on the live session after the file
    * is copied.
    */
-  async function deliver(target: Tab, text: string, images: ImageAttachment[], reply: ReplyRef | undefined, aside: boolean) {
+  async function deliver(target: Tab, text: string, images: ImageAttachment[], reply: ReplyRef | undefined, aside: boolean, display?: string) {
     if (isDeepseekModel(tabModel(target, stateRef.current))) warnPeak(target.id);
     let current = target;
     if (!aside && hasAsides(current.blocks)) {
       if (current.permission) {
-        dispatch({ type: "queue", tabId: current.id, item: { text, images, reply, aside } });
+        dispatch({ type: "queue", tabId: current.id, item: { text, images, reply, aside, display } });
         return;
       }
       current = await forgetAsides(current);
@@ -226,7 +226,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       full = r.text;
       if (r.count) core.notice(`${I.shield} ${r.count} dado(s) sensível(is) mascarado(s) antes de enviar · /filtro para desligar`, "info", target.id);
     }
-    dispatch({ type: "send", tabId: current.id, text, images: images.length ? images.map((i) => i.thumb) : undefined, reply, aside });
+    dispatch({ type: "send", tabId: current.id, text: display ?? text, images: images.length ? images.map((i) => i.thumb) : undefined, reply, aside });
     view.setScroll(0);
     const content: UserContent = images.length
       ? [
@@ -235,7 +235,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
         ]
       : full;
     turnStart.current.set(current.id, Date.now());
-    turnTrace.current.set(current.id, { prompt: text, tools: 0 });
+    turnTrace.current.set(current.id, { prompt: display ?? text, tools: 0 });
     getSession(current).send(content);
   }
 
@@ -268,7 +268,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (freeBlocked(target)) return;
     const [next] = target.queue;
     dispatch({ type: "dequeue", tabId });
-    send(target, next!.text, next!.images, next!.reply, next!.aside);
+    send(target, next!.text, next!.images, next!.reply, next!.aside, next!.display);
   }
 
   /** Stops the running turn of a tab (esc / ctrl+c). */

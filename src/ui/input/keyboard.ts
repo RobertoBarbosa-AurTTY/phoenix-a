@@ -4,19 +4,20 @@
  *   2. ctrl+q / ctrl+c always work;
  *   3. an open overlay takes every other key (overlayKeys.ts);
  *   4. the bubble code editor, while open;
- *   5. global shortcuts (^k ^g ^b ^l ^t ^n ^v, alt+1…9, ⇧tab, pgup/pgdn);
+ *   5. global shortcuts (^k ^g ^b ^l ^t ^n ^v ^h, alt+1…9, ⇧tab, pgup/pgdn);
  *   6. a pending permission request (s / S / n / e);
  *   7. the focused pane (paneKeys.ts).
  * Pasted text (bracketed paste) and F1 (read from raw stdin) are handled here too.
  */
 import { appendFileSync } from "node:fs";
 import { useInput, usePaste, useStdin } from "ink";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import type { Ctl } from "../app/controller.js";
 import { F1, normalizeNewlines } from "../app/keys.js";
 import type { Screen } from "../app/screen.js";
 import * as ed from "../editor.js";
-import { pasteFromClipboard, submit } from "./composer.js";
+import { pasteFromClipboard, pasteText, submit } from "./composer.js";
+import { historicoHoje } from "../../lib/historico.js";
 import { painelHoje } from "../../lib/painel.js";
 import { overlayKeys } from "./overlayKeys.js";
 import { chatKeys, codeEditKeys, cycleFocus, inputKeys, logsKeys, sidebarKeys } from "./paneKeys.js";
@@ -27,10 +28,15 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
   const { overlay, setOverlay, editor, setEditor, focus } = view;
 
   // F1 is not exposed by useInput, so read it from raw stdin.
+  // ctrl+h (and ctrl+backspace) arrive as "\b", which Ink reports as a plain backspace; the
+  // raw chunk is seen here first, so mark it and let useInput open the history.
   const { stdin } = useStdin();
+  const rawCtrlH = useRef(false);
   useEffect(() => {
     const onData = (d: Buffer) => {
-      if (F1.test(d.toString())) setOverlay((o) => (o?.kind === "help" ? null : { kind: "help" }));
+      const s = d.toString();
+      rawCtrlH.current = s === "\b";
+      if (F1.test(s)) setOverlay((o) => (o?.kind === "help" ? null : { kind: "help" }));
     };
     stdin.on("data", onData);
     return () => {
@@ -49,11 +55,13 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
       setOverlay({ ...overlay, query: overlay.query + clean.replace(/\n/g, " "), index: 0 });
     } else if (!tab.permission) {
       view.setFocus("input");
-      setEditor((e) => ed.insert(e, clean));
+      pasteText(ctl, clean);
     }
   });
 
   useInput((input, key) => {
+    const ctrlH = key.backspace && rawCtrlH.current;
+    rawCtrlH.current = false;
     if (process.env.CTUI_DEBUG) appendFileSync(process.env.CTUI_DEBUG, JSON.stringify({ input, key }) + "\n");
     // Keys typed in a fast burst can arrive as one chunk ("\t\t", "texto\r").
     if (!key.ctrl && !key.meta && input.length > 1 && /[\t\r]/.test(input)) {
@@ -93,6 +101,8 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     if (key.ctrl && input === "t") return ws.cycleTheme();
     if (key.ctrl && input === "n") return ws.newConversation();
     if (key.ctrl && input === "d") return setOverlay({ kind: "painel", data: painelHoje() });
+    // Without the kitty protocol ctrl+h is "\b" (ctrlH); with it, ctrl+h and ctrl+backspace come with key.ctrl.
+    if (ctrlH || (key.ctrl && input === "h") || (key.ctrl && key.backspace)) return setOverlay({ kind: "historico", data: historicoHoje(), scroll: 0 });
     // alt+v is the same as ctrl+v: Windows Terminal swallows ctrl+v with an image-only clipboard.
     if ((key.ctrl || key.meta) && input.toLowerCase() === "v" && !tab.permission) return void pasteFromClipboard(ctl);
     if (key.meta && /^[1-9]$/.test(input)) return ws.switchTab(Number(input) - 1);

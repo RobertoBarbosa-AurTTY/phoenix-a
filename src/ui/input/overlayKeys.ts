@@ -16,6 +16,7 @@ import type { Screen } from "../app/screen.js";
 import type { InkKey, Overlay } from "../app/types.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
+import { historicoMaxScroll, historicoRoom } from "../overlays/historico.js";
 import { ticketsShown } from "../overlays/index.js";
 
 const up = (key: InkKey, input: string) => key.upArrow || input === "k";
@@ -40,6 +41,13 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     return;
   }
   if (key.escape) return setOverlay(null);
+  if (o.kind === "historico") {
+    const max = historicoMaxScroll(o.data, screen.chatH);
+    const page = historicoRoom(o.data, screen.chatH) - 1;
+    const step = key.upArrow ? 1 : key.downArrow ? -1 : key.pageUp ? page : key.pageDown ? -page : key.home ? max : key.end ? -max : 0;
+    if (!step) return setOverlay(null);
+    return setOverlay({ ...o, scroll: Math.max(0, Math.min(max, o.scroll + step)) });
+  }
   if (o.kind === "help" || o.kind === "painel") return setOverlay(null);
 
   if (o.kind === "flows") {

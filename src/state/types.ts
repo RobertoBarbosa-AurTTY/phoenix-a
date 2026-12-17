@@ -17,6 +17,8 @@ export interface QueuedMessage {
   reply?: ReplyRef;
   /** Queued while the composer was on "fora": answered, then dropped with the other asides. */
   aside?: boolean;
+  /** What the bubble shows when it differs from `text` (long pastes folded to a marker). */
+  display?: string;
 }
 
 export type ToolStatus = "running" | "ok" | "error" | "denied";

@@ -21,6 +21,7 @@ export const LOCAL_COMMANDS: Command[] = [
   { name: "trabalho", description: "marca este projeto como do trabalho: o código não vai para o DeepSeek (delegar_codigo desligado) · /trabalho on|off" },
   { name: "filtro", description: "liga/desliga a máscara de segredos e dados pessoais (LGPD)" },
   { name: "logs", description: "painel de logs: /logs <container> ou /logs <comando>" },
+  { name: "teste", description: "testes em watch com placar e botão corrigir; sem task `test`, o agente acha os testes seguros · /teste <comando> · /teste novo" },
   { name: "chat", description: "modo CHAT: só conversa, sem ferramentas" },
   { name: "agente", description: "modo AGENTE: lê, edita e roda comandos" },
   { name: "agentes", description: "escolhe o agente (foco, analítico, tutor…) ou edita o .md dele · ^g" },

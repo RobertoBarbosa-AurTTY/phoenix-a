@@ -11,8 +11,9 @@ const pct = (v: number | null) => (v === null ? "–" : `${Math.round(v * 100)}%
 
 export function painelRows(p: Painel, ctx: OverlayContext): Row[] {
   const { t, chatOuterW } = ctx;
-  const { boxW, inner } = boxWidths(ctx);
-  const cols = [16, 8, 8, 10, 14] as const;
+  const boxW = Math.max(boxWidths(ctx).boxW, Math.min(100, chatOuterW - 4));
+  const inner = boxW - 4;
+  const cols = [20, 10, 10, 12, 16] as const;
   const cell = (s: string, w: number, right = true) => (right ? s.padStart(w) : s.padEnd(w));
   const body: Row[] = [
     {
@@ -50,45 +51,46 @@ export function painelRows(p: Painel, ctx: OverlayContext): Row[] {
       });
     }
   }
+  // Delegation as a table like the one above: one row per period, one column per number.
+  const dcols = [12, 8, 10, 10, 8, 10, 9, 12] as const;
+  const dhead = ["", "patches", "aplicados", "descart.", "acerto", "teste ok", "custo", "por aplic."];
+  const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
   body.push(
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },
     { segs: [{ text: "Delegação de código", fg: t.text }, { text: "  (patches do DeepSeek)", fg: t.dim }] },
+    { segs: dhead.map((h, i) => ({ text: cell(h, dcols[i], i > 0), fg: t.dim })) },
   );
-  for (const [rotulo, d] of [["hoje   ", p.delegacoes.hoje], ["30 dias", p.delegacoes.dias30]] as const) {
+  for (const [rotulo, d] of [["  hoje", p.delegacoes.hoje], ["  30 dias", p.delegacoes.dias30]] as const) {
     if (!d.total) {
-      body.push({ segs: [{ text: `  ${rotulo}  nenhuma delegação`, fg: t.dim }] });
+      body.push({ segs: [{ text: cell(rotulo, dcols[0], false), fg: t.dim }, { text: "nenhuma delegação", fg: t.dim }] });
       continue;
     }
+    body.push({
+      segs: [
+        { text: cell(rotulo, dcols[0], false), fg: t.text },
+        { text: cell(String(d.patches), dcols[1]), fg: t.white },
+        { text: cell(String(d.aplicadas), dcols[2]), fg: d.aplicadas ? t.green : t.white },
+        { text: cell(String(d.descartadas), dcols[3]), fg: d.descartadas ? t.red : t.white },
+        { text: cell(pct(d.acerto), dcols[4]), fg: d.acerto === null ? t.dim : d.acerto >= 0.7 ? t.green : d.acerto >= 0.4 ? t.yellow : t.red },
+        { text: cell(`${d.testeVerde}/${d.patches}`, dcols[5]), fg: d.testeVerde === d.patches ? t.green : t.yellow },
+        { text: cell(money(d.custo), dcols[6]), fg: t.yellow },
+        { text: cell(d.custoPorAplicada === null ? "–" : money(d.custoPorAplicada), dcols[7]), fg: t.dim },
+      ],
+    });
     const semProva = d.aplicadas - d.aplicadasComProva;
-    body.push({
-      segs: [
-        { text: `  ${rotulo}  `, fg: t.dim },
-        { text: `${d.patches} patch${d.patches === 1 ? "" : "es"}`, fg: t.white },
-        { text: ` · ${d.aplicadas} aplicado${d.aplicadas === 1 ? "" : "s"} · ${d.descartadas} descartado${d.descartadas === 1 ? "" : "s"}`, fg: t.text },
-        { text: d.pendentes ? ` · ${d.pendentes} esperando` : "", fg: t.yellow },
-      ],
-    });
-    body.push({
-      segs: [
-        { text: "           acerto ", fg: t.dim },
-        { text: pct(d.acerto), fg: d.acerto === null ? t.dim : d.acerto >= 0.7 ? t.green : d.acerto >= 0.4 ? t.yellow : t.red },
-        { text: ` · teste verde ${d.testeVerde}/${d.patches}`, fg: t.text },
-        { text: d.custoPorAplicada === null ? "" : ` · ${money(d.custoPorAplicada)} por patch aplicado`, fg: t.dim },
-      ],
-    });
-    if (semProva || d.vazias || d.falhas) {
-      body.push({
-        segs: [
-          {
-            text: `           ${[semProva ? `${semProva} aplicado${semProva === 1 ? "" : "s"} sem prova` : "", d.vazias ? `${d.vazias} sem mudança` : "", d.falhas ? `${d.falhas} não terminou` : ""].filter(Boolean).join(" · ")}`,
-            fg: semProva ? t.yellow : t.dim,
-          },
-        ],
-      });
-    }
+    const avisos = [d.pendentes ? `${d.pendentes} esperando` : "", semProva ? `${plural(semProva, "aplicado")} sem prova` : "", d.vazias ? `${d.vazias} sem mudança` : "", d.falhas ? `${d.falhas} não terminou` : ""].filter(Boolean);
+    if (avisos.length) body.push({ segs: [{ text: " ".repeat(dcols[0]) + "⚠ " + avisos.join(" · "), fg: t.yellow }] });
   }
   for (const n of p.delegacoes.dias30.porNivel) {
-    body.push({ segs: [{ text: `  ${n.nivel.padEnd(5)}   ${n.patches} patch${n.patches === 1 ? "" : "es"}, ${n.aplicadas} aplicado${n.aplicadas === 1 ? "" : "s"} · ${money(n.custo)} (30 dias)`, fg: t.dim }] });
+    body.push({
+      segs: [
+        { text: cell(`  ${n.nivel} 30d`, dcols[0], false), fg: t.dim },
+        { text: cell(String(n.patches), dcols[1]), fg: t.dim },
+        { text: cell(String(n.aplicadas), dcols[2]), fg: t.dim },
+        { text: " ".repeat(dcols[3] + dcols[4] + dcols[5]) },
+        { text: cell(money(n.custo), dcols[6]), fg: t.dim },
+      ],
+    });
   }
   body.push(
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },

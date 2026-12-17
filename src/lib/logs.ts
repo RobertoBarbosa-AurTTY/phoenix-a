@@ -37,6 +37,8 @@ export function levelOf(text: string, prev?: Level): Level {
 export class LogStream {
   lines: LogLine[] = [];
   live = false;
+  /** Opened by /teste: the panel shows the score and a "corrigir" button. */
+  testes = false;
   private proc?: ChildProcess;
   private partial = "";
   private timer?: ReturnType<typeof setTimeout>;
