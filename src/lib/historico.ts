@@ -39,7 +39,7 @@ const localDayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).
 
 const PROVIDERS: Record<string, string> = { claude: "Claude", deepseek: "DeepSeek", free: "Free", copilot: "Copilot", grok: "Grok" };
 
-/** "Arquivo: src/jobs/x/tomticket_tickets.ts. Mude…" → "x/tomticket_tickets.ts". */
+/** "File: src/jobs/x/tomticket_tickets.ts. Change…" → "x/tomticket_tickets.ts". */
 function arquivoDoPedido(pedido: string): string {
   const m = pedido.match(/[\w.‹›-]*(?:\/[\w.‹›-]+)*\.[a-z]{1,5}\b/i);
   return m ? m[0].split("/").slice(-2).join("/") : "";

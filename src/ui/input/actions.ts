@@ -17,6 +17,7 @@
  */
 import { tabModel } from "../../state/reducer.js";
 import { deepseekBalance, deepseekPeak, deepseekPeakHoursLocal, deepseekRate, isDeepseekModel } from "../../providers/deepseek.js";
+import { writeFileSync } from "node:fs";
 import { usd } from "../chrome.js";
 import { openModels, pickModel } from "./models.js";
 import { openImage, resolveImage } from "../../lib/imagePreview.js";
@@ -63,7 +64,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "mode":
       return ws.toggleMode();
     case "effort":
-      // econômico → médio → alto → econômico, the same as /esforco.
+      // economical → medium → high → economical, the same as /esforco.
       return ws.setEffort(EFFORTS[(EFFORTS.indexOf(state.effort) + 1) % EFFORTS.length]);
     case "palette":
       if (rest && overlay?.kind === "palette") {
@@ -162,6 +163,14 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "ce":
       // Cancel in the .md editor goes to the agent list, whatever list it came from.
       if (overlay?.kind === "agent-edit") return rest === "save" ? files.saveFile(overlay) : agents.openAgents();
+      if (overlay?.kind === "nota-edit" && rest === "save") {
+        try {
+          writeFileSync(overlay.path, overlay.ce.editor.value);
+        } catch (err) {
+          return setOverlay({ ...overlay, error: `não consegui salvar: ${(err as Error).message}` });
+        }
+        return setOverlay({ ...overlay, ce: { ...overlay.ce, original: overlay.ce.editor.value }, error: undefined });
+      }
       return rest === "save" ? code.saveCodeEdit() : code.cancelCodeEdit();
 
     // ---- logs and source links

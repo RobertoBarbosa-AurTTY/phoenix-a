@@ -42,7 +42,7 @@ export interface DelegacaoResumo {
   pendentes: number;
   vazias: number;
   falhas: number;
-  /** USD really paid to DeepSeek for these delegations (preço de pico). */
+  /** USD really paid to DeepSeek for these delegations (peak price). */
   custo: number;
   /** custo / aplicadas; null when nothing was applied. */
   custoPorAplicada: number | null;

@@ -109,7 +109,7 @@ export function usd(v: number): string {
   return `$${v.toFixed(v < 0.01 ? 4 : v < 1 ? 3 : 2)}`;
 }
 
-/** "saldo $1.97 · conversa $0.004 · pico 2× até 07:00" */
+/** "balance $1.97 · conversation $0.004 · peak 2× until 07:00" */
 function deepseekSegs(d: DeepseekView, cost: number, t: Theme): Seg[] {
   const balColor = d.balance === undefined ? t.dim : d.balance < 0.5 ? t.red : d.balance < 1 ? t.yellow : t.green;
   const soon = d.until.getTime() - Date.now() < 20 * 60 * 60_000;
@@ -126,7 +126,7 @@ function deepseekSegs(d: DeepseekView, cost: number, t: Theme): Seg[] {
   ];
 }
 
-/** "plano: sessão ━━━ 33% · semana ━━━ 54%"; dim when the numbers are over an hour old. */
+/** "plan: session ━━━ 33% · week ━━━ 54%"; dim when the numbers are over an hour old. */
 function limitSegs(l: PlanLimits | undefined, t: Theme): Seg[] {
   if (!l || (l.session === undefined && l.week === undefined)) return [{ text: `${I.gauge} plano: —`, fg: t.dim, action: "usage" }];
   const stale = Date.now() - l.at > 60 * 60_000;

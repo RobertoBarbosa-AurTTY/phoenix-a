@@ -185,7 +185,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       blankRow(),
       blankRow(),
       ...overlayRows(overlay, {
-        t, chatW, chatOuterW, chatH, cwd: tab.cwd,
+        t, chatW, chatOuterW, chatH, cwd: tab.cwd, spinner,
         project: tickets.project, projectTickets: tickets.projectTickets, pendingTickets: tickets.pendingTickets, historyTickets: tickets.historyTickets,
         agents: agents.agents, activeAgentId: state.agent, flows: flows.flows, paletteFiltered, tabModel: model,
       }),

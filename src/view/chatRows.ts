@@ -164,7 +164,7 @@ function withBg(r: Row, bg: string): Seg[] {
 /** A line that looks like a log or stack trace. */
 const LOG_LINE =
   /^\s*(at\s+\S.*[(:]|\w*(Error|Exception)\b:?|Traceback|File ".+", line \d+|\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}|\[?(ERROR|WARN|WARNING|INFO|DEBUG|FATAL)\b)/;
-/** "motivo do bug Error: …": where the log starts in the middle of a line. */
+/** "bug reason Error: …": where the log starts in the middle of a line. */
 const LOG_START = /\b\w*(Error|Exception):/;
 
 /** Splits a user message into prose and code: ``` fences, and runs of 2+ log lines. */
@@ -339,7 +339,7 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number, aside = false): Row[
   return [{ segs: [...left, { text: " ".repeat(gap) }, ...right] }, ...bubble(content, w, t.bubbleClaude, 0)];
 }
 
-/** One line standing for a run of tool calls: "▸ 8 ações · Read ×5 · Bash ×3        ✓ 12.4s". */
+/** One line standing for a run of tool calls: "▸ 8 actions · Read ×5 · Bash ×3        ✓ 12.4s". */
 function groupRow(blocks: Block[], action: string, open: boolean, ctx: Ctx): Row {
   const { t } = ctx;
   const tools = blocks.filter((b): b is ToolBlock => b.kind === "tool");

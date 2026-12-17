@@ -1,12 +1,12 @@
-// MCP "deepseek": o Claude (orquestrador) terceiriza tarefas só de texto para o DeepSeek grátis do SandBase.
-// - resumir_documentar (chave A): documentação, resumos e classificações.
-// - extrair (chave B): extração de informações e tarefas auxiliares.
-// Cada chave do SandBase free tem 200 requisições por dia UTC; a chave A é a mesma das abas `free` do Phoenix A,
-// então a cota dela é dividida com elas (o SandBase recusa com 429 quando acaba).
-// Os arquivos são lidos aqui, fora do Claude, e tudo que sai da máquina passa pelo mascarar() do triagem.
-// - delegar_codigo: roda o DeepClaude (claude -p no DeepSeek pago) numa cópia do repositório (git worktree), roda o teste
-//   e devolve um patch; aplicar_delegacao / descartar_delegacao decidem se ele entra na pasta do usuário.
-// Uso: deno run --node-modules-dir=none --allow-net=api.sandbase.ai --allow-read --allow-write=~/.cache/deepseek --allow-env --allow-run=claude,git,sh mcp/deepseek.ts
+// MCP "deepseek": Claude (the orchestrator) offloads text-only tasks to SandBase's free DeepSeek.
+// - resumir_documentar (key A): documentation, summaries and classifications.
+// - extrair (key B): information extraction and auxiliary tasks.
+// Each SandBase free key has 200 requests per UTC day; key A is the same one used by Phoenix A's `free` tabs,
+// so its quota is shared with them (SandBase refuses with 429 when it runs out).
+// Files are read here, outside Claude, and everything that leaves the machine goes through triagem's mascarar().
+// - delegar_codigo: runs DeepClaude (claude -p on paid DeepSeek) in a copy of the repository (git worktree), runs the test
+//   and returns a patch; aplicar_delegacao / descartar_delegacao decide whether it enters the user's folder.
+// Usage: deno run --node-modules-dir=none --allow-net=api.sandbase.ai --allow-read --allow-write=~/.cache/deepseek --allow-env --allow-run=claude,git,sh mcp/deepseek.ts
 import { McpServer } from "npm:@modelcontextprotocol/sdk@1.17.4/server/mcp.js";
 import { StdioServerTransport } from "npm:@modelcontextprotocol/sdk@1.17.4/server/stdio.js";
 import { z } from "npm:zod@3.25.76";
@@ -16,8 +16,8 @@ import { mascarar } from "./triagem.ts";
 const HOME = Deno.env.get("HOME")!;
 const CONFIG = join(HOME, ".config/phoenix-a");
 const CACHE = join(HOME, ".cache/deepseek");
-const USO = join(CACHE, "uso.jsonl"); // uma linha por chamada: em, chave (A, B ou pago), status, tokens, custo, duração e o pedido mascarado; lido pelo ctrl+d e pelo /rastro do Phoenix A
-const DELEGACOES = join(CACHE, "delegacoes.jsonl"); // um evento por linha do ciclo de cada delegação (criada, aplicada, descartada); lido pelo ctrl+d
+const USO = join(CACHE, "uso.jsonl"); // one line per call: em, chave (A, B or pago), status, tokens, custo, duration and the masked request; read by ctrl+d and by Phoenix A's /rastro
+const DELEGACOES = join(CACHE, "delegacoes.jsonl"); // one event per line in each delegation's lifecycle (criada, aplicada, descartada); read by ctrl+d
 const API = "https://api.sandbase.ai/v1/messages";
 const MODELO = Deno.env.get("DEEPSEEK_MCP_MODELO") ?? "deepseek/deepseek-v4.1-flash:free";
 const LIMITE = 200;
@@ -30,7 +30,7 @@ function chave(c: Chave): string {
   try {
     const k = Deno.readTextFileSync(caminho).trim();
     if (k) return k;
-  } catch { /* cai no erro abaixo */ }
+  } catch { /* falls through to the error below */ }
   throw new Error(
     `chave ${c} ausente em ${caminho}. Salve no terminal: read -rsp 'chave ${c}: ' K && printf '%s\\n' "$K" > ${caminho} && chmod 600 ${caminho} && unset K`,
   );
@@ -38,7 +38,7 @@ function chave(c: Chave): string {
 
 const hojeUtc = () => new Date().toISOString().slice(0, 10);
 
-/** Chamadas desta chave hoje (dia UTC, que é quando o SandBase zera), contadas por este MCP. */
+/** Calls of this key today (UTC day, which is when SandBase resets), counted by this MCP. */
 async function usadas(c: Chave): Promise<number> {
   const t = await Deno.readTextFile(USO).catch(() => "");
   const dia = hojeUtc();
@@ -51,9 +51,78 @@ const zeraAs = () => {
     .toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 };
 
+const OUTRA: Record<Chave, Chave> = { A: "B", B: "A" };
+
+/** Quota exhausted or rate refused (429): it is the only error that justifies trying the other key. */
+class ErroCota extends Error {}
+
+/** Tries the requested key; if its quota ran out, tries the other one before giving up (and only then does Claude do it alone). */
+async function comFallback(c: Chave, tentar: (c: Chave) => Promise<string>): Promise<{ saida: string; chave: Chave }> {
+  try {
+    return { saida: await tentar(c), chave: c };
+  } catch (e) {
+    if (!(e instanceof ErroCota)) throw e;
+    try {
+      return { saida: await tentar(OUTRA[c]), chave: OUTRA[c] };
+    } catch (e2) {
+      if (e2 instanceof ErroCota) throw new Error(`${e.message}; a chave ${OUTRA[c]} também: ${e2.message}`);
+      throw e2;
+    }
+  }
+}
+
+// A/B response cache: the same request (with files already read and masked) does not spend another call for 24 h.
+const RESPOSTAS = join(CACHE, "respostas");
+const CACHE_TTL_MS = 24 * 3600_000;
+
+async function hashPedido(sistema: string, pedido: string, maxTokens: number): Promise<string> {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${sistema}\0${maxTokens}\0${pedido}`));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function lerCache(h: string, agora = Date.now()): Promise<string | undefined> {
+  const d = await Deno.readTextFile(join(RESPOSTAS, `${h}.json`)).then(JSON.parse, () => undefined) as { em: number; texto: string } | undefined;
+  return d && agora - d.em < CACHE_TTL_MS ? d.texto : undefined;
+}
+
+async function gravarCache(h: string, texto: string) {
+  await Deno.mkdir(RESPOSTAS, { recursive: true });
+  await Deno.writeTextFile(join(RESPOSTAS, `${h}.json`), JSON.stringify({ em: Date.now(), texto }));
+}
+
+type Linha = Record<string, unknown>;
+const linhasJson = (t: string): Linha[] => t.split("\n").filter(Boolean).flatMap((l) => {
+  try {
+    return [JSON.parse(l) as Linha];
+  } catch {
+    return [];
+  }
+});
+
+/** Warning to the orchestrator when the day is leaning more toward the paid key than the free ones (A and B). */
+function avisoUso(uso: Linha[], agora = new Date()): string {
+  const dia = agora.toISOString().slice(0, 10);
+  const hoje = uso.filter((l) => String(l.em).startsWith(dia));
+  const pagos = hoje.filter((l) => l.chave === "pago").length;
+  const gratis = hoje.filter((l) => l.chave === "A" || l.chave === "B").length;
+  if (pagos < 3 || gratis >= pagos) return "";
+  return `⚠ Uso de hoje: ${pagos} chamadas pagas contra ${gratis} grátis (A/B). Use resumir_documentar e extrair para ler, resumir e levantar contexto antes de gastar crédito.`;
+}
+
+const JANELA_PRO_MS = 2 * 3600_000;
+const PRO_LIVRE = Deno.env.get("DEEPSEEK_MCP_PRO_LIVRE") === "1";
+
+/** Flash failures in this project in the last 2 h: no answer, no change, or a test that did not pass. */
+function falhasFlash(eventos: Linha[], projeto: string, agora = Date.now()): number {
+  return eventos.filter((e) =>
+    e.nivel === "flash" && e.projeto === projeto && agora - Date.parse(String(e.em)) < JANELA_PRO_MS &&
+    (e.evento === "falhou" || e.evento === "vazia" || (e.evento === "criada" && typeof e.teste === "number" && e.teste !== 0))
+  ).length;
+}
+
 type Tokens = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
 
-/** Quanto do pedido (já mascarado) fica no registro de uso, para o /rastro mostrar o que foi pedido. */
+/** How much of the request (already masked) stays in the usage log, for /rastro to show what was requested. */
 const PEDIDO_NO_LOG = 300;
 
 async function registrar(
@@ -76,7 +145,7 @@ type EventoDelegacao = {
   evento: "criada" | "vazia" | "falhou" | "aplicada" | "descartada";
   nivel?: "flash" | "pro";
   projeto?: string;
-  /** Código de saída do teste rodado por este MCP; ausente quando nenhum teste foi informado. */
+  /** Exit code of the test run by this MCP; absent when no test was given. */
   teste?: number;
   turnos?: number;
   custo?: number;
@@ -89,7 +158,7 @@ async function registrarDelegacao(e: EventoDelegacao) {
 }
 
 async function chamar(c: Chave, sistema: string, pedido: string, maxTokens: number): Promise<string> {
-  if ((await usadas(c)) >= LIMITE) throw new Error(`cota da chave ${c} esgotada (${LIMITE}/${LIMITE}); zera às ${zeraAs()}`);
+  if ((await usadas(c)) >= LIMITE) throw new ErroCota(`cota da chave ${c} esgotada (${LIMITE}/${LIMITE}); zera às ${zeraAs()}`);
   const k = chave(c);
   const t0 = Date.now();
   const r = await fetch(API, {
@@ -100,14 +169,14 @@ async function chamar(c: Chave, sistema: string, pedido: string, maxTokens: numb
   });
   const traco = () => ({ modelo: MODELO, pedido, ms: Date.now() - t0 });
   if (!r.ok) await registrar(c, r.status, {}, traco()).catch((e) => console.error(e));
-  if (r.status === 429) throw new Error(`SandBase recusou por cota/ritmo (429) na chave ${c}; a cota diária zera às ${zeraAs()}`);
+  if (r.status === 429) throw new ErroCota(`SandBase recusou por cota/ritmo (429) na chave ${c}; a cota diária zera às ${zeraAs()}`);
   if (!r.ok) throw new Error(`SandBase ${r.status}: ${(await r.text()).slice(0, 300)}`);
   const d = await r.json().catch(() => ({}));
   await registrar(c, r.status, d.usage, traco()).catch((e) => console.error(e));
   return (d.content ?? []).filter((b: { type: string }) => b.type === "text").map((b: { text: string }) => b.text).join("").trim();
 }
 
-/** Junta o texto e os arquivos (lidos aqui) e mascara antes de sair da máquina. */
+/** Joins the text and files (read here) and masks before leaving the machine. */
 async function montar(tarefa: string, texto?: string, arquivos?: string[], projeto?: string): Promise<string> {
   const partes = [`TAREFA:\n${tarefa}`];
   if (texto) partes.push(`TEXTO:\n${texto}`);
@@ -144,8 +213,15 @@ function ferramenta(c: Chave, sistema: string) {
     max_tokens?: number;
   }) => {
     try {
-      const saida = await chamar(c, sistema, await montar(tarefa, texto, arquivos, projeto), max_tokens ?? 3000);
-      return resposta(`${saida}\n\n— DeepSeek Flash grátis · chave ${c} · ${await usadas(c)}/${LIMITE} hoje (contadas por este MCP)`);
+      const pedido = await montar(tarefa, texto, arquivos, projeto);
+      const max = max_tokens ?? 3000;
+      const h = await hashPedido(sistema, pedido, max);
+      const guardada = await lerCache(h);
+      if (guardada !== undefined) return resposta(`${guardada}\n\n— resposta em cache (mesmo pedido nas últimas 24 h): nenhuma chamada gasta`);
+      const { saida, chave: usada } = await comFallback(c, (k) => chamar(k, sistema, pedido, max));
+      await gravarCache(h, saida).catch((e) => console.error(e));
+      const troca = usada !== c ? ` (a chave ${c} esgotou, usei a ${usada})` : "";
+      return resposta(`${saida}\n\n— DeepSeek Flash grátis · chave ${usada}${troca} · ${await usadas(usada)}/${LIMITE} hoje (contadas por este MCP)`);
     } catch (e) {
       return { ...resposta(`erro: ${(e as Error).message}. Faça a tarefa você mesmo ou peça ao usuário.`), isError: true };
     }
@@ -178,16 +254,16 @@ server.registerTool(
   ferramenta("B", SISTEMA_B),
 );
 
-// ---------- delegar_codigo: DeepClaude (Claude Code rodando no DeepSeek pago) edita uma CÓPIA do repositório ----------
-// O executor trabalha numa git worktree temporária que parte do estado atual da pasta (com as mudanças não
-// commitadas e os arquivos novos). Este MCP roda o teste lá, ele mesmo, e guarda o resultado como patch:
-// a pasta do usuário só muda quando o orquestrador chama aplicar_delegacao.
+// ---------- delegar_codigo: DeepClaude (Claude Code running on paid DeepSeek) edits a COPY of the repository ----------
+// The executor works in a temporary git worktree based on the folder's current state (with uncommitted
+// changes and new files). This MCP runs the test there itself and stores the result as a patch:
+// the user's folder only changes when the orchestrator calls aplicar_delegacao.
 
 const DEEPSEEK_API = "https://api.deepseek.com/anthropic";
 const NIVEL = { flash: "deepseek-flash", pro: "deepseek-v4-pro" } as const;
-// USD por 1M tokens no pico (src/providers/deepseek.ts); fora do pico custa metade.
+// USD per 1M tokens at peak (src/providers/deepseek.ts); off-peak costs half.
 const PRECO = { flash: { hit: 0.006, miss: 0.3, out: 1.2 }, pro: { hit: 0.044, miss: 1.32, out: 3.96 } } as const;
-// O executor edita arquivos e roda testes/checagens; commit, push e leitura de .env ficam bloqueados.
+// The executor edits files and runs tests/checks; commit, push and reading .env are blocked.
 const PERMITIDAS = [
   "Read", "Edit", "Write", "Glob", "Grep",
   "Bash(deno test:*)", "Bash(deno check:*)", "Bash(deno lint:*)", "Bash(deno fmt:*)",
@@ -206,11 +282,11 @@ const EXECUTOR =
   "arquivos alterados, resultado do teste e qualquer dúvida ou risco. Se a tarefa exigir decisão de arquitetura ou regra de negócio " +
   "que não está descrita, NÃO invente: pare e explique o que falta. Não faça commit nem push.";
 
-const TRABALHO = join(CACHE, "trabalho"); // worktrees temporárias, uma por delegação
-const PATCHES = join(CACHE, "patches"); // <id>.patch + <id>.json, até serem aplicados ou descartados
-// Dependências instaladas que o git não versiona: na worktree viram links para as do repositório, para o teste rodar.
+const TRABALHO = join(CACHE, "trabalho"); // temporary worktrees, one per delegation
+const PATCHES = join(CACHE, "patches"); // <id>.patch + <id>.json, until applied or discarded
+// Installed dependencies not tracked by git: in the worktree they become links to the repository's, so the test can run.
 const DEPENDENCIAS = ["node_modules", ".venv", "venv", "vendor"];
-const DIFF_NA_RESPOSTA = 30_000; // diff maior que isso fica só no arquivo do patch
+const DIFF_NA_RESPOSTA = 30_000; // a larger diff stays only in the patch file
 const dec = (b: Uint8Array) => new TextDecoder().decode(b);
 
 async function gitCmd(cwd: string, ...args: string[]): Promise<{ ok: boolean; saida: string; erro: string }> {
@@ -219,7 +295,7 @@ async function gitCmd(cwd: string, ...args: string[]): Promise<{ ok: boolean; sa
 }
 const git = async (cwd: string, ...args: string[]) => (await gitCmd(cwd, ...args)).saida;
 
-/** Roda o comando de teste com sh, com prazo, e devolve o código de saída real. */
+/** Runs the test command with sh, with a timeout, and returns the real exit code. */
 async function rodarTeste(cwd: string, comando: string): Promise<{ codigo: number; saida: string; segundos: number }> {
   const t0 = Date.now();
   const proc = new Deno.Command("sh", { args: ["-c", comando], cwd, stdin: "null", stdout: "piped", stderr: "piped" }).spawn();
@@ -231,17 +307,17 @@ async function rodarTeste(cwd: string, comando: string): Promise<{ codigo: numbe
 
 const ultimas = (t: string, n: number) => t.split("\n").slice(-n).join("\n");
 
-/** Cria a worktree com o estado atual da pasta; devolve onde ela está e o commit-base do diff. */
+/** Creates the worktree with the folder's current state; returns where it is and the diff's base commit. */
 async function prepararCopia(raiz: string, id: string): Promise<{ copia: string; base: string; ligadas: string[] }> {
   const head = await gitCmd(raiz, "rev-parse", "HEAD");
   if (!head.ok) throw new Error("o repositório precisa de pelo menos um commit");
-  // stash create guarda as mudanças rastreadas num commit sem mexer na pasta nem na lista de stashes.
+  // stash create stores tracked changes in a commit without touching the folder or the stash list.
   const base0 = (await git(raiz, "stash", "create")) || head.saida;
   const copia = join(TRABALHO, id);
   await Deno.mkdir(TRABALHO, { recursive: true });
   const add = await gitCmd(raiz, "worktree", "add", "--detach", copia, base0);
   if (!add.ok) throw new Error(`git worktree add falhou: ${add.erro.slice(0, 300)}`);
-  // Arquivos novos ainda não rastreados também vão, num commit só da cópia (sem ref: o git gc limpa depois).
+  // New untracked files go too, in a copy-only commit (no ref: git gc cleans it up later).
   const novos = (await git(raiz, "ls-files", "--others", "--exclude-standard", "-z")).split("\0").filter(Boolean);
   for (const f of novos) {
     const destino = join(copia, f);
@@ -258,7 +334,7 @@ async function prepararCopia(raiz: string, id: string): Promise<{ copia: string;
   for (const d of DEPENDENCIAS) {
     const origem = join(raiz, d);
     if (await Deno.stat(origem).then((s) => s.isDirectory, () => false)) {
-      // Deno.symlink exige --allow-write total; o ln do sistema não.
+      // Deno.symlink requires full --allow-write; the system's ln does not.
       const ln = await new Deno.Command("sh", { args: ["-c", 'ln -s "$1" "$2"', "ln", origem, join(copia, d)], stderr: "null" }).output();
       if (ln.success) ligadas.push(d);
     }
@@ -286,10 +362,14 @@ server.registerTool(
       tarefa: z.string().describe("o pedido completo e delimitado: arquivos, mudança e critério de pronto"),
       diretorio: z.string().describe("caminho absoluto do repositório (ou de uma pasta dentro dele) onde ele trabalha"),
       teste: z.string().optional().describe("comando que prova a mudança (ex.: bun test src/x.test.ts); roda na cópia, a partir de `diretorio`"),
-      nivel: z.enum(["flash", "pro"]).optional().describe("flash (padrão, barato) ou pro (tarefa maior ou que o flash errou)"),
+      contexto: z.string().min(40).describe(
+        "contexto já levantado com `extrair` (grátis): arquivos e linhas envolvidos, assinaturas, pontos de chamada, convenções. " +
+          "Sem ele o executor paga para explorar o repositório; levante antes com extrair.",
+      ),
+      nivel: z.enum(["flash", "pro"]).optional().describe("flash (padrão, barato) ou pro; o pro só é aceito depois de 2 falhas do flash neste projeto"),
     },
   },
-  async ({ tarefa, diretorio, teste, nivel }) => {
+  async ({ tarefa, diretorio, teste, contexto, nivel }) => {
     const n = nivel ?? "flash";
     let k: string;
     try {
@@ -303,13 +383,22 @@ server.registerTool(
     const sub = diretorio.slice(raiz.length).replace(/^\/+/, "");
     const id = `${new Date().toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`;
     const projeto = raiz.split("/").pop() ?? raiz;
+    if (n === "pro" && !PRO_LIVRE) {
+      const falhas = falhasFlash(linhasJson(await Deno.readTextFile(DELEGACOES).catch(() => "")), projeto);
+      if (falhas < 2) {
+        return {
+          ...resposta(`erro: o nível pro só entra depois de 2 falhas do flash neste projeto nas últimas 2 h (houve ${falhas}). Delegue com nivel "flash" e, se errar, reenvie com o erro.`),
+          isError: true,
+        };
+      }
+    }
     const t0 = Date.now();
     let copia = "";
     try {
       const prep = await prepararCopia(raiz, id);
       copia = prep.copia;
       const ondeTrabalha = join(copia, sub);
-      // A tarefa cita caminhos da pasta real: na cópia eles apontam para a worktree.
+      // The task cites paths in the real folder: in the copy they point to the worktree.
       const naCopia = (t: string) => t.replaceAll(raiz, copia);
       const env = {
         ANTHROPIC_BASE_URL: DEEPSEEK_API,
@@ -321,14 +410,15 @@ server.registerTool(
         CLAUDE_CODE_SUBAGENT_MODEL: NIVEL[n],
         ANTHROPIC_API_KEY: "",
       };
-      const pedido = teste ? `${naCopia(tarefa)}\n\nComando de teste: ${naCopia(teste)}` : naCopia(tarefa);
+      const base = `${naCopia(tarefa)}\n\nCONTEXTO (levantado pelo orquestrador):\n${naCopia(contexto)}`;
+      const pedido = teste ? `${base}\n\nComando de teste: ${naCopia(teste)}` : base;
       const args = [
         "-p", pedido,
         "--model", NIVEL[n],
         "--output-format", "json",
         "--permission-mode", "acceptEdits",
-        "--strict-mcp-config", // sem MCPs: nem este (recursão) nem os outros
-        "--settings", JSON.stringify({ disableAllHooks: true }), // sem hooks de memória/handoff para a sessão do executor
+        "--strict-mcp-config", // no MCP servers: neither this one (recursion) nor the others
+        "--settings", JSON.stringify({ disableAllHooks: true }), // no memory/handoff hooks for the executor session
         "--append-system-prompt", EXECUTOR,
         "--allowedTools", ...PERMITIDAS,
         "--disallowedTools", ...NEGADAS,
@@ -352,7 +442,7 @@ server.registerTool(
         (u.output_tokens ?? 0) * p.out) / 1e6;
       await registrar("pago", out.code === 0 ? 200 : out.code, u, { modelo: NIVEL[n], custo, id, pedido: mascarar(tarefa, raiz), ms: Date.now() - t0 }).catch((e) => console.error(e));
 
-      // A prova: o teste roda aqui, fora do executor, e o que vale é o código de saída.
+      // The proof: the test runs here, outside the executor, and the exit code is what counts.
       let prova = "Sem prova: nenhum comando de teste foi informado. Rode um teste antes de aplicar.";
       let codigoTeste: number | undefined;
       if (teste) {
@@ -367,8 +457,9 @@ server.registerTool(
       await gitCmd(copia, "add", "-A", "--", ".", ...excluir);
       const patch = (await gitCmd(copia, "diff", "--cached", "--binary", prep.base)).saida;
       const stat = await git(copia, "diff", "--cached", "--stat", prep.base);
-      const cabecalho = `${d.result ?? "(sem texto)"}\n\n— DeepClaude ${n} · ${d.num_turns ?? "?"} turnos · ~US$ ${custo.toFixed(4)} (preço de pico)\n\n${prova}`;
-      const arquivos = stat ? stat.split("\n").length - 1 : 0; // a última linha do --stat é o resumo
+      const aviso = avisoUso(linhasJson(await Deno.readTextFile(USO).catch(() => "")));
+      const cabecalho = `${d.result ?? "(sem texto)"}\n\n— DeepClaude ${n} · ${d.num_turns ?? "?"} turnos · ~US$ ${custo.toFixed(4)} (preço de pico)\n\n${prova}${aviso ? `\n\n${aviso}` : ""}`;
+      const arquivos = stat ? stat.split("\n").length - 1 : 0; // the last line of --stat is the summary
       if (!patch) {
         await registrarDelegacao({ id, evento: "vazia", nivel: n, projeto, teste: codigoTeste, turnos: d.num_turns, custo }).catch((e) => console.error(e));
         return resposta(`${cabecalho}\n\nO executor não mudou nenhum arquivo. Nada a aplicar.`);
@@ -436,4 +527,4 @@ server.registerTool(
 
 if (import.meta.main) await server.connect(new StdioServerTransport());
 
-export { montar, usadas };
+export { avisoUso, comFallback, ErroCota, falhasFlash, hashPedido, lerCache, montar, usadas };

@@ -52,7 +52,9 @@ export type Overlay =
   /** Notes list (ctrl+p): newest first, Enter opens the note in the editor. */
   | { kind: "notas"; index: number; list: Nota[] }
   /** A note open in the editor; esc saves if changed and returns to the list. */
-  | { kind: "nota-edit"; path: string; title: string; ce: Omit<CodeEdit, "target">; busy?: boolean; before?: string; error?: string };
+  | { kind: "nota-edit"; path: string; title: string; ce: Omit<CodeEdit, "target">; busy?: boolean; before?: string; error?: string }
+  /** ctrl+r: git pull/build progress while the UI stays open; nothing closes it. */
+  | { kind: "restart"; msg: string };
 
 export type FileEditorOverlay = Extract<Overlay, { kind: "agent-edit" }>;
 

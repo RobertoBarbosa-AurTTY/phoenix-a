@@ -32,11 +32,12 @@ export function App({ initial, mouse }: { initial: AppState; mouse?: EventEmitte
   // Animation clock: spinners while a tab is busy, the mascot on the welcome screen.
   const anyBusy = core.state.tabs.some((x) => x.busy);
   const welcome = tab.blocks.length === 0;
+  const restarting = view.overlay?.kind === "restart";
   useEffect(() => {
-    if (!anyBusy && !welcome) return;
+    if (!anyBusy && !welcome && !restarting) return;
     const id = setInterval(() => view.setFrame((f) => f + 1), 120);
     return () => clearInterval(id);
-  }, [anyBusy, welcome]);
+  }, [anyBusy, welcome, restarting]);
 
   // `@` completion needs the file list of the active tab.
   useEffect(() => {

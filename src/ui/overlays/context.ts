@@ -11,6 +11,8 @@ import type { PaletteAction } from "../app/types.js";
 
 export interface OverlayContext {
   t: Theme;
+  /** Current spinner frame, bumped while something is busy or an overlay animates. */
+  spinner: string;
   /** Width available for chat content (inside its 2-column margins). */
   chatW: number;
   /** Width of the whole chat pane. */

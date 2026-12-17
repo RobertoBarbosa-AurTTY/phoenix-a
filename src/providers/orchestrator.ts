@@ -46,9 +46,14 @@ export const ORCHESTRATOR_PROMPT = [
   "  then delegate again with the error (nivel 'pro' if 'flash' failed twice) or do it yourself. Never apply a patch whose test failed.",
   "Do it yourself: architecture, complex business rules, unclear requirements, security-sensitive changes, commits, and the final review.",
   "Do directly only: commands, quick reads, and edits of up to ~5 lines in a single file. Any larger edit, a new file, or changes in 2+ places go to delegar_codigo after approval.",
-  "To answer a question from code, logs or diffs longer than ~200 lines, pass them to extrair or resumir_documentar via `arquivos` instead of reading them yourself.",
+  "COST RULE: resumir_documentar and extrair are FREE (200 calls/day each); delegar_codigo is PAID credit. Spend the free ones first, always.",
+  "Before you read, search or summarize anything yourself, ask: can resumir_documentar or extrair do it? If the answer is a summary, a list, an explanation or a comparison, and the material is more than ~60 lines or spans 2+ files, you MUST pass it via `arquivos` to one of them and use the result; read the source yourself only to check a specific point.",
+  "Before delegar_codigo, gather the context with extrair (files, signatures, call sites) and pass it in the required `contexto` field, so the paid run is short; the tool refuses a call without it. Use delegar_codigo only for edits that need a patch and a test.",
+  "Use nivel 'flash' for delegar_codigo; the tool only accepts 'pro' after 2 flash failures in the same project. If a tool result warns that paid calls outnumber the free ones, switch to resumir_documentar/extrair at once.",
+  "ERROR HUNTING: when investigating an error, stack trace or log, never grep or read logs/files yourself to find it. Send the log and the suspect files via `arquivos` to extrair (find the error line, its cause candidates, file:line, related calls) and read only the exact lines it points to. Spend your tokens on diagnosing, not on searching.",
+  "Documentation, README, docstrings, commit/PR text and explanations of code are never written by you or by delegar_codigo: use resumir_documentar.",
   "If a deepseek tool fails (daily quota, 429, missing key), say so in one line and do the work yourself.",
-  "The deepseek tools are deferred: load them with ToolSearch (select:mcp__deepseek__delegar_codigo,mcp__deepseek__aplicar_delegacao,mcp__deepseek__descartar_delegacao,mcp__deepseek__resumir_documentar,mcp__deepseek__extrair) as soon as a task fits.",
+  "The deepseek tools are deferred: in your FIRST turn of the session, before anything else, load them all with ToolSearch (select:mcp__deepseek__delegar_codigo,mcp__deepseek__aplicar_delegacao,mcp__deepseek__descartar_delegacao,mcp__deepseek__resumir_documentar,mcp__deepseek__extrair), so the free ones are one call away.",
   "When the user approves a proposal for code work that fits the list above, delegate it with delegar_codigo; this routing takes precedence over CLAUDE.md rules that keep editing in the main session.",
 ].join("\n");
 

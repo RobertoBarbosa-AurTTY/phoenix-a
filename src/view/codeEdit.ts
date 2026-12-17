@@ -54,7 +54,7 @@ export function codeEditorRows(ce: Omit<CodeEdit, "target">, cols: number, t: Th
     ...(changed ? [{ text: "  ● alterado", fg: t.yellow }] : []),
   ];
   const buttons: Seg[] = [
-    { text: ` ${I.save} ${saveLabel} `, fg: t.bg, bg: t.green, bold: true, action: "ce:save" },
+    { text: ` ${I.save} ${saveLabel} `, fg: t.bg, bg: changed ? t.green : t.dim, bold: true, action: "ce:save" },
     { text: "  " },
     { text: "esc cancelar ", fg: t.dim, action: "ce:cancel" },
   ];

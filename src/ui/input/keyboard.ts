@@ -19,6 +19,7 @@ import * as ed from "../editor.js";
 import { pasteFromClipboard, pasteText, submit } from "./composer.js";
 import { historicoHoje } from "../../lib/historico.js";
 import { listNotas } from "../../lib/notas.js";
+import { requestRestart, updateFromGitAsync } from "../../lib/restart.js";
 import { painelHoje } from "../../lib/painel.js";
 import { overlayKeys } from "./overlayKeys.js";
 import { chatKeys, codeEditKeys, cycleFocus, inputKeys, logsKeys, sidebarKeys } from "./paneKeys.js";
@@ -98,6 +99,17 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     if (key.ctrl && input === "k") return setOverlay({ kind: "palette", query: "", index: 0 });
     if (key.ctrl && input === "g") return agents.openAgents();
     if (key.ctrl && input === "p") return setOverlay({ kind: "notas", index: 0, list: listNotas() });
+    if (key.ctrl && input === "r") {
+      setOverlay({ kind: "restart", msg: "git pull..." });
+      void updateFromGitAsync((msg) => setOverlay((o) => (o?.kind === "restart" ? { ...o, msg } : o))).then((final) => {
+        setOverlay((o) => (o?.kind === "restart" ? { ...o, msg: final } : o));
+        setTimeout(() => {
+          requestRestart();
+          ctl.quit();
+        }, 600);
+      });
+      return;
+    }
     if (key.ctrl && input === "b") return dispatch({ type: "toggle-sidebar" });
     if (key.ctrl && input === "l") return logs.streamRef.current ? view.setFocus(focus === "logs" ? "input" : "logs") : void logs.openLogs("");
     if (key.ctrl && input === "t") return ws.cycleTheme();

@@ -1,4 +1,4 @@
-/** The tickets panel: pendentes/histórico filter, delivery-time stats, the list and the selected ticket. */
+/** The tickets panel: pending/history filter, delivery-time stats, the list and the selected ticket. */
 import { basename } from "node:path";
 import { I } from "../icons.js";
 import { type TicketStatus, type Ticket, formatDuration, parseWhen, shortWhen, ticketStats } from "../../lib/tickets.js";
@@ -31,9 +31,35 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
     };
   };
   const color = (st: TicketStatus) => (st === "finalizado" ? t.green : st === "cancelado" ? t.dim : t.yellow);
+  const sel = list[index];
+  const detail: Row[] = [];
+  if (sel) {
+    if (sel.scope) detail.push(...paragraph(`Escopo: ${sel.scope}`, inner, t.text));
+    if (sel.result) detail.push(...paragraph(`${sel.status === "cancelado" ? "Motivo" : "Solução"}: ${sel.result}`, inner, color(sel.status)));
+    const opened = parseWhen(sel.created);
+    const when =
+      sel.status === "finalizado" && sel.delivered
+        ? `aberto ${shortWhen(sel.created)} · entregue ${shortWhen(sel.delivered)}${sel.minutes !== undefined ? ` (${formatDuration(sel.minutes)})` : ""}`
+        : sel.status === "pendente" && opened
+          ? `aberto ${shortWhen(sel.created)} · há ${formatDuration(Math.max(0, Math.round((Date.now() - opened.getTime()) / 60_000)))}`
+          : `aberto ${shortWhen(sel.created)} · ${sel.status} ${shortWhen(sel.updated)}`;
+    detail.push(...paragraph(`${when} · ${basename(sel.path)}`, inner, t.dim), blankRow());
+    detail.push({
+      segs: [
+        { text: ` ${I.done} finalizar `, fg: t.bg, bg: t.green, bold: true, action: "ticketset:finalizado" },
+        { text: " " },
+        { text: ` ${I.close} cancelar `, fg: t.bg, bg: t.red, bold: true, action: "ticketset:cancelado" },
+        { text: " " },
+        { text: ` ${I.todo} pendente `, fg: t.bg, bg: t.yellow, bold: true, action: "ticketset:pendente" },
+        { text: " " },
+        { text: ` ${I.edit} nota `, fg: t.bg, bg: t.blue, bold: true, action: "ticketedit" },
+      ],
+    });
+  }
+  const room = Math.max(3, chatH - 7 - detail.length);
   const rows: Row[] = list
-    .slice(Math.max(0, Math.min(index - (chatH - 14) + 1, list.length - (chatH - 13))))
-    .slice(0, Math.max(3, chatH - 13))
+    .slice(Math.max(0, Math.min(index - room + 1, list.length - room)))
+    .slice(0, room)
     .map((x) => {
       const i = list.indexOf(x);
       const sel = i === index;
@@ -50,7 +76,6 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
         action: `ticketpick:${i}`,
       };
     });
-  const sel = list[index];
   const body: Row[] = [
     {
       segs: [
@@ -72,29 +97,7 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
       ),
     );
   body.push(blankRow());
-  if (sel) {
-    if (sel.scope) body.push(...paragraph(`Escopo: ${sel.scope}`, inner, t.text));
-    if (sel.result) body.push(...paragraph(`${sel.status === "cancelado" ? "Motivo" : "Solução"}: ${sel.result}`, inner, color(sel.status)));
-    const opened = parseWhen(sel.created);
-    const when =
-      sel.status === "finalizado" && sel.delivered
-        ? `aberto ${shortWhen(sel.created)} · entregue ${shortWhen(sel.delivered)}${sel.minutes !== undefined ? ` (${formatDuration(sel.minutes)})` : ""}`
-        : sel.status === "pendente" && opened
-          ? `aberto ${shortWhen(sel.created)} · há ${formatDuration(Math.max(0, Math.round((Date.now() - opened.getTime()) / 60_000)))}`
-          : `aberto ${shortWhen(sel.created)} · ${sel.status} ${shortWhen(sel.updated)}`;
-    body.push(...paragraph(`${when} · ${basename(sel.path)}`, inner, t.dim), blankRow());
-    body.push({
-      segs: [
-        { text: ` ${I.done} finalizar `, fg: t.bg, bg: t.green, bold: true, action: "ticketset:finalizado" },
-        { text: " " },
-        { text: ` ${I.close} cancelar `, fg: t.bg, bg: t.red, bold: true, action: "ticketset:cancelado" },
-        { text: " " },
-        { text: ` ${I.todo} pendente `, fg: t.bg, bg: t.yellow, bold: true, action: "ticketset:pendente" },
-        { text: " " },
-        { text: ` ${I.edit} nota `, fg: t.bg, bg: t.blue, bold: true, action: "ticketedit" },
-      ],
-    });
-  }
+  body.push(...detail);
   body.push({ segs: [{ text: "f finaliza · c cancela · p reabre · ⏎ nota · n novo · tab pendentes/histórico", fg: t.dim }] });
   return boxRows(`${I.ticket} tickets`, body, chatOuterW, t, boxW);
 }

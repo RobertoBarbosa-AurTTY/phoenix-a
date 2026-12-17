@@ -63,7 +63,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
         return setOverlay({ ...o, error: `não consegui salvar: ${(err as Error).message}` });
       }
       setOverlay({ ...o, ce: { ...o.ce, original: o.ce.editor.value }, error: undefined });
-      return notice(`${I.save} salvo`);
+      return;
     }
     if (key.ctrl && input === "r") {
       if (o.busy) return;
@@ -113,6 +113,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     if (key.return) return openNota(ctl, sel.path);
     return;
   }
+  if (o.kind === "restart") return;
   if (key.escape) return setOverlay(null);
   if (o.kind === "historico") {
     const max = historicoMaxScroll(o.data, screen.chatH);

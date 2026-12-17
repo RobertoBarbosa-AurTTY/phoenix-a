@@ -9,6 +9,7 @@ import { expandHome, loadConfig } from "./lib/system.js";
 import { seedAgents } from "./lib/agents.js";
 import { freeQuota } from "./lib/freeQuota.js";
 import { seedFlows } from "./lib/flows.js";
+import { restartPhx, restartRequested } from "./lib/restart.js";
 import { ORCHESTRATOR } from "./providers/models.js";
 import { newTab } from "./state/reducer.js";
 import type { AppState } from "./state/types.js";
@@ -88,4 +89,8 @@ const app = render(<App initial={initial} mouse={mouse} />, {
 process.stdout.write(term.mouseOn);
 
 await app.waitUntilExit();
+if (restartRequested()) {
+  restoreTerminal();
+  restartPhx();
+}
 process.exit(0);

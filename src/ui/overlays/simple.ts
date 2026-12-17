@@ -71,6 +71,13 @@ const HELP_KEYS: [string, string][] = [
   ["@arquivo", "citar arquivo · /comando · !shell"],
 ];
 
+export function restartRows(o: Extract<Overlay, { kind: "restart" }>, ctx: OverlayContext): Row[] {
+  const { t, chatOuterW, spinner } = ctx;
+  const { boxW } = boxWidths(ctx);
+  const body: Row[] = [{ segs: [{ text: `${spinner} `, fg: t.accent }, { text: o.msg, fg: t.text }] }];
+  return boxRows("atualizando", body, chatOuterW, t, boxW);
+}
+
 export function helpRows(ctx: OverlayContext): Row[] {
   const { t, chatOuterW } = ctx;
   const { boxW, inner } = boxWidths(ctx);

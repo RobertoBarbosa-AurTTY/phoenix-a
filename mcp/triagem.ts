@@ -1,9 +1,9 @@
-// MCP "triagem": terceiriza a leitura de log para modelos grátis da NVIDIA, para o Claude só investigar o que é novo.
-// - consultar_problemas: busca por significado nas notas Problemas/ do Obsidian (nvidia/nemotron-3.5-embed-8b).
-// - triar_log: agrupa os erros por assinatura (local), classifica (nvidia/nemotron-3.5-bolt-e4b) e consulta as notas.
-// Se a NVIDIA falhar (ou com local:true), a classificação cai para o ollama local (qwen3:4b-instruct, cabe inteiro na GPU).
-// Tudo que sai da máquina passa antes pelo redact() do Phoenix A e pelas regras extras abaixo.
-// Uso: deno run --node-modules-dir=none --allow-net=integrate.api.nvidia.com,localhost:11434 --allow-read --allow-write=~/.cache/triagem --allow-env mcp/triagem.ts
+// MCP "triagem": offloads log reading to free NVIDIA models, so Claude only investigates what is new.
+// - consultar_problemas: semantic search in the Obsidian Problemas/ notes (nvidia/nemotron-3.5-embed-8b).
+// - triar_log: groups errors by signature (local), classifies them (nvidia/nemotron-3.5-bolt-e4b) and checks the notes.
+// If NVIDIA fails (or with local:true), classification falls back to local ollama (qwen3:4b-instruct, fits entirely in the GPU).
+// Everything that leaves the machine goes through Phoenix A's redact() and the extra rules below first.
+// Usage: deno run --node-modules-dir=none --allow-net=integrate.api.nvidia.com,localhost:11434 --allow-read --allow-write=~/.cache/triagem --allow-env mcp/triagem.ts
 import { McpServer } from "npm:@modelcontextprotocol/sdk@1.17.4/server/mcp.js";
 import { StdioServerTransport } from "npm:@modelcontextprotocol/sdk@1.17.4/server/stdio.js";
 import { z } from "npm:zod@3.25.76";
@@ -14,14 +14,14 @@ const HOME = Deno.env.get("HOME")!;
 const NOTAS = Deno.env.get("TRIAGEM_NOTAS") ?? join(HOME, "Obsidian Vault/Claude/Problemas");
 const CACHE = join(HOME, ".cache/triagem");
 const INDICE = join(CACHE, "indice.json");
-const USO = join(CACHE, "uso.jsonl"); // uma linha por triagem; o Phoenix A soma o dia na barra de status
-const DUMP = Deno.env.get("TRIAGEM_DUMP"); // se definido, grava aqui tudo que foi enviado à NVIDIA (auditoria)
+const USO = join(CACHE, "uso.jsonl"); // one line per triage; Phoenix A sums the day in the status bar
+const DUMP = Deno.env.get("TRIAGEM_DUMP"); // if set, writes everything sent to NVIDIA here (audit)
 const API = "https://integrate.api.nvidia.com/v1";
 const EMBED = Deno.env.get("TRIAGEM_EMBED") ?? "nvidia/nemotron-3.5-embed-8b";
 const CHAT = Deno.env.get("TRIAGEM_MODELO") ?? "nvidia/nemotron-3.5-bolt-e4b";
-const LOCAL = Deno.env.get("TRIAGEM_LOCAL_URL") ?? "http://localhost:11434/v1"; // ollama, formato OpenAI
+const LOCAL = Deno.env.get("TRIAGEM_LOCAL_URL") ?? "http://localhost:11434/v1"; // ollama, OpenAI format
 const LOCAL_MODELO = Deno.env.get("TRIAGEM_LOCAL_MODELO") ?? "qwen3:4b-instruct";
-const CORTE = 0.5; // similaridade a partir da qual a nota provavelmente trata do mesmo erro
+const CORTE = 0.5; // similarity from which the note probably covers the same error
 
 function chave(): string {
   const env = Deno.env.get("NVIDIA_API_KEY");
@@ -32,18 +32,18 @@ function chave(): string {
   return m[1]!.trim();
 }
 
-// O redact() cobre segredos e dados pessoais; estas regras cobrem o que é interno da empresa.
+// redact() covers secrets and personal data; these rules cover what is internal to the company.
 const EXTRAS: [RegExp, string][] = [
   [/\bnvapi-[\w-]{20,}/g, "‹CHAVE›"],
   [/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/g, "‹IP›"],
   [/\b(\w*(?:password|passwd|secret|senha|token|api_?key)\w*\s*[:=]\s*)["']?[^\s"',;‹]{3,}["']?/gi, "$1‹SEGREDO›"], // ORACLE_PASSWORD=…
-  [/\b(?:\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})\b/g, "‹DOC›"], // CPF/CNPJ sem máscara
+  [/\b(?:\d{3}\.?\d{3}\.?\d{3}-?\d{2}|\d{2}\.?\d{3}\.?\d{3}\/?\d{4}-?\d{2})\b/g, "‹DOC›"], // unmasked CPF/CNPJ
   [/\b\d{44}\b/g, "‹CHAVE_NFE›"],
   [/(\/home\/|\/mnt\/c\/Users\/)[^/\s]+/g, "$1‹USUARIO›"],
 ];
 
-// Termos locais (nomes de pessoas, domínios e sistemas da empresa), um por linha; fora do repo, que é público.
-// Cada linha é uma regex sem diferenciar maiúsculas; o termo vira ‹INTERNO›. Linhas com # são comentário.
+// Local terms (names of people, domains and company systems), one per line; outside the repo, which is public.
+// Each line is a case-insensitive regex; the term becomes ‹INTERNO›. Lines with # are comments.
 const LOCAIS: RegExp[] = (() => {
   try {
     return Deno.readTextFileSync(join(HOME, ".config/triagem/mascarar.txt")).split("\n").map((l) => l.trim())
@@ -91,12 +91,12 @@ const cos = (a: number[], b: number[]) => {
   return p / Math.sqrt(na * nb);
 };
 
-// ---------- índice das notas ----------
+// ---------- notes index ----------
 
 type Nota = { mtime: number; vetor: number[] };
 type Indice = Record<string, Nota>;
 
-/** O trecho da nota que identifica o problema: título, erros, palavras, sintoma e causa. */
+/** The note excerpt that identifies the problem: title, errors, keywords, symptom and cause. */
 function resumoNota(nome: string, md: string): string {
   const campo = (k: string) => md.match(new RegExp(`^${k}:\\s*(.*)$`, "m"))?.[1] ?? "";
   const corpo = md.replace(/^---[\s\S]*?\n---\n/, "").split(/\n## /)[0]!;
@@ -128,7 +128,7 @@ async function indice(): Promise<Indice> {
   return atual;
 }
 
-/** Causa e solução da nota, lidas do disco (não saem da máquina). */
+/** Cause and solution of the note, read from disk (they do not leave the machine). */
 async function solucao(nome: string): Promise<string> {
   const md = await Deno.readTextFile(join(NOTAS, nome));
   const status = md.match(/^status:\s*(.*)$/m)?.[1] ?? "?";
@@ -148,7 +148,7 @@ async function consultar(erros: string[], limite: number) {
   );
 }
 
-// ---------- agrupamento local do log ----------
+// ---------- local log grouping ----------
 
 const ERRO = /\b(\w*error|erro|\w*exception|uncaught|fatal|fail(ed|ure)?|panic|traceback|ORA-\d+|ER_[A-Z_]+|status(Code)?[ =:]+[45]\d\d|\b[45]\d\d (Bad|Unprocessable|Internal|Not Found|Unauthorized|Forbidden))\b/i;
 const CONTINUA = /^\s+(at |\.\.\.|[\w$.]+@|File "|\^|~)|^\s{2,}\S|^Caused by|^\s*}\s*$/;
@@ -214,7 +214,7 @@ async function classificar(grupos: Grupo[], soLocal: boolean): Promise<{ rotulos
   return { rotulos, via };
 }
 
-// ---------- servidor ----------
+// ---------- server ----------
 
 const texto = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 const server = new McpServer({ name: "triagem", version: "0.1.0" });
@@ -257,7 +257,7 @@ server.registerTool(
     let bruto = log ?? "";
     if (arquivo) bruto = (await Deno.readTextFile(arquivo)).split("\n").slice(-5000).join("\n");
     if (!bruto.trim()) return texto("passe `log` ou `arquivo`");
-    const grupos = agrupar(mascarar(bruto, projeto)).slice(0, 30); // mascara antes: nem a NVIDIA nem o Claude veem os dados
+    const grupos = agrupar(mascarar(bruto, projeto)).slice(0, 30); // mask first: neither NVIDIA nor Claude sees the data
     if (!grupos.length) return texto("nenhum erro encontrado no log");
     const [{ rotulos, via }, notas] = await Promise.all([
       classificar(grupos, !!local).catch((e) => (console.error(e), { rotulos: {} as Rotulos, via: "nenhum (NVIDIA e ollama falharam)" })),

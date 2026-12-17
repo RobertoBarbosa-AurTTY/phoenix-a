@@ -5,7 +5,7 @@ import type { ImageAttachment, ImageThumb } from "../lib/image.js";
 export interface ReplyRef {
   /** Block id in this conversation; empty when the quote was restored from the session file. */
   blockId: string;
-  /** Who wrote it: "você", or the agent name shown on the bubble. */
+  /** Who wrote it: the user, or the agent name shown on the bubble. */
   author: string;
   /** Short plain excerpt. It is what the model sees, so it knows which message the question is about. */
   excerpt: string;
