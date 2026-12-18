@@ -2,7 +2,7 @@ import { I } from "./icons.js";
 import { type Row, type Seg, blankRow, fit, segsWidth } from "../text/segments.js";
 import type { Theme } from "../theme.js";
 import type { Tab } from "../state/types.js";
-import type { Ticket } from "../lib/tickets.js";
+import { type Ticket, shortWhen } from "../lib/tickets.js";
 import type { SessionNote } from "../lib/sessionNotes.js";
 
 export interface SidebarView {
@@ -113,7 +113,7 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
     top.push(sep(), blankRow(), { ...title("CONVERSATIONS", String(view.sessions.length)), action: "tickets:all" });
     for (const s of view.sessions.slice(0, 5)) {
       const open = s.id === tab.sessionId;
-      top.push({ ...pad([{ text: `  ${s.title}`, fg: open ? t.accent : t.text }]), action: `conv:${s.id}` });
+      top.push({ ...pad([{ text: `  ${shortWhen(s.started)} `, fg: t.dim }, { text: s.title, fg: open ? t.accent : t.text }]), action: `conv:${s.id}` });
     }
     if (view.sessions.length > 5) top.push({ ...pad([{ text: `  … +${view.sessions.length - 5}`, fg: t.dim }]), action: "tickets:all" });
     top.push(blankRow());

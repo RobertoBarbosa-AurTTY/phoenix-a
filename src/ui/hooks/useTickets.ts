@@ -28,8 +28,7 @@ export function useTickets(core: AppCore, view: ViewState, flows: Flows, listene
   const allTickets = useMemo(() => listTickets(), [ticketsVersion]);
   const allSessions = useMemo(() => listSessionNotes(), [ticketsVersion]);
   const project = basename(tab.cwd);
-  // Conversations are global: the same list whatever folder the tab is in.
-  const projectSessions = allSessions;
+  const projectSessions = allSessions.filter((s) => basename(s.project) === project);
   const projectTickets = allTickets.filter((x) => x.project === project);
   const pendingTickets = projectTickets.filter((x) => x.status === "open");
   const historyTickets = projectTickets.filter((x) => x.status !== "open");
