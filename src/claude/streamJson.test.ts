@@ -3,7 +3,7 @@
  * If a CLI update renames or moves a field Phoenix A reads, the matching test fails here.
  */
 import { describe, expect, test } from "bun:test";
-import { flattenContent, StreamParser } from "./streamJson.js";
+import { applyUsageReport, flattenContent, limitsFromUsageReport, StreamParser } from "./streamJson.js";
 
 const parse = (msg: unknown, p = new StreamParser()) => p.parse(msg);
 
@@ -219,5 +219,39 @@ describe("flattenContent", () => {
     expect(flattenContent("a")).toBe("a");
     expect(flattenContent([{ type: "text", text: "a" }, { type: "image" }, { type: "x" }])).toBe("a\n[image]\n");
     expect(flattenContent(undefined)).toBe("");
+  });
+});
+
+describe("limitsFromUsageReport", () => {
+  const report =
+    "You are currently using your subscription to power your Claude Code usage\n\n" +
+    "Current session: 38% used · 37m of 5h · resets Dec 18, 1:40am (America/Maceio)\n" +
+    "Current week (all models): 38% used · day 3 of 7 · resets Dec 22, 9am (America/Maceio)\n\n" +
+    "Last 24h · 342 requests · 3 sessions\n  49%  Start fresh when you switch tasks · run /clear\n";
+
+  test("reads the session and week percentages", () => {
+    expect(limitsFromUsageReport(report)).toEqual({ session: 0.38, week: 0.38 });
+  });
+
+  test("the contribution shares are not plan percentages", () => {
+    expect(limitsFromUsageReport("Last 24h · 342 requests\n  49%  Start fresh\n")).toBeUndefined();
+  });
+
+  test("a /usage result becomes a limits-report event before the result", () => {
+    const { events } = new StreamParser().parse({ type: "result", session_id: "s", result: report, usage: {} });
+    expect(events.map((e) => e.type)).toEqual(["limits-report", "result"]);
+    expect(events[0]).toEqual({ type: "limits-report", session: 0.38, week: 0.38 });
+  });
+});
+
+describe("applyUsageReport", () => {
+  const now = Date.parse("2026-12-17T21:20:00Z");
+  test("new percentages, live reset times kept", () => {
+    const prev = { session: 0.37, week: 0.37, sessionResets: now / 1000 + 3600, weekResets: now / 1000 + 86400, at: 0 };
+    expect(applyUsageReport(prev, { session: 0.38, week: 0.38 }, now)).toEqual({ ...prev, session: 0.38, week: 0.38, at: now });
+  });
+  test("a reset time already passed is dropped, so the new number is not shown as 0", () => {
+    const prev = { session: 0.9, week: 0.37, sessionResets: now / 1000 - 60, weekResets: now / 1000 + 86400, at: 0 };
+    expect(applyUsageReport(prev, { session: 0.05, week: 0.4 }, now)).toMatchObject({ session: 0.05, sessionResets: undefined, week: 0.4 });
   });
 });

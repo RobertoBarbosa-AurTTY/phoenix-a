@@ -1,4 +1,5 @@
-/** The small overlays: command palette, one-line prompt and the help screen. */
+/** The small overlays: command palette, one-line prompt, the help screen and the /usage report. */
+import { markdownRows } from "../../text/markdown.js";
 import { type Row, blankRow } from "../../text/segments.js";
 import type { Overlay } from "../app/types.js";
 import { boxRows, hint, inputRows, listRows, paragraph } from "../chrome.js";
@@ -89,4 +90,17 @@ export function helpRows(ctx: OverlayContext): Row[] {
   }));
   body.push(blankRow(), ...paragraph("Any key closes.", inner, t.dim));
   return boxRows("help", body, chatOuterW, t, boxW);
+}
+
+/** Claude Code's /usage report in a box: plan bars first, then what contributes to the usage. */
+export function usageRows(o: Extract<Overlay, { kind: "usage" }>, ctx: OverlayContext): Row[] {
+  const { t, chatOuterW } = ctx;
+  const { boxW, inner } = boxWidths(ctx);
+  const body: Row[] = o.error
+    ? paragraph(o.error, inner, t.red)
+    : o.text
+      ? markdownRows(o.text, inner, t)
+      : paragraph("reading /usage…", inner, t.dim);
+  body.push(blankRow(), ...paragraph("Any key closes.", inner, t.dim));
+  return boxRows("plan usage", body, chatOuterW, t, boxW);
 }

@@ -63,7 +63,7 @@ export function useMouse(ctl: Ctl, screen: Screen, emitter: EventEmitter | undef
       return;
     }
     if (e.kind !== "press" || e.button !== 0) return;
-    if (overlay?.kind === "help" || overlay?.kind === "dashboard" || overlay?.kind === "history") return setOverlay(null);
+    if (overlay?.kind === "help" || overlay?.kind === "dashboard" || overlay?.kind === "history" || overlay?.kind === "usage") return setOverlay(null);
     const hit = findHit(screen.hits, e.x, e.y);
     if (!hit) {
       if (overlay) setOverlay(null);

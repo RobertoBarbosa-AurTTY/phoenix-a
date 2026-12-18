@@ -26,6 +26,8 @@ import { copyToClipboard } from "../../lib/clipboard.js";
 import { replyFromBlock } from "../../lib/reply.js";
 import { copyStore } from "../../text/markdown.js";
 import { EFFORTS } from "../app/commands.js";
+import { fetchUsageReport } from "../../lib/usageReport.js";
+import { applyUsageReport, limitsFromUsageReport } from "../../claude/streamJson.js";
 import type { Ctl } from "../app/controller.js";
 import type { Screen } from "../app/screen.js";
 import * as ed from "../editor.js";
@@ -276,13 +278,32 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "usage": {
       const model = tabModel(tab, state, agents.activeAgent?.model);
       if (isDeepseekModel(model)) return deepseekReport(ctl, model!);
-      if (tab.busy) return notice("wait for the answer to finish to see the detailed usage");
-      return sessions.send(tab, "/usage");
+      return openUsage(ctl);
     }
   }
 }
 
 /** DeepSeek bills per token: balance (asked fresh), this conversation's estimate, current prices and peak hours. */
+/**
+ * Claude Code's /usage in a popup: fetched in its own `claude -p` call, so the report never enters
+ * the conversation. Its percentages also refresh the plan gauge in the status bar.
+ */
+export function openUsage(ctl: Ctl): void {
+  const { setOverlay } = ctl.view;
+  const { dispatch, stateRef } = ctl.core;
+  setOverlay({ kind: "usage" });
+  // Only fills the popup if it is still the one waiting (the user may have closed it).
+  const fill = (o: { text?: string; error?: string }) => setOverlay((cur) => (cur?.kind === "usage" && !cur.text && !cur.error ? { kind: "usage", ...o } : cur));
+  fetchUsageReport().then(
+    (text) => {
+      fill({ text });
+      const r = limitsFromUsageReport(text);
+      if (r) dispatch({ type: "set-limits", limits: applyUsageReport(stateRef.current.limits, r) });
+    },
+    (e: Error) => fill({ error: e.message }),
+  );
+}
+
 export function deepseekReport(ctl: Ctl, model: string): void {
   const { tab, dispatch, notice } = ctl.core;
   const { peak, until } = deepseekPeak();

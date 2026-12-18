@@ -47,7 +47,7 @@ export const LOCAL_COMMANDS: Command[] = [
 
 /** Claude Code commands that work in this mode, with descriptions; others come from the CLI. */
 export const CLAUDE_COMMANDS: Record<string, string> = {
-  usage: "plan usage and limits",
+  usage: "plan usage and limits, in a popup",
   context: "how much of the context is in use",
   compact: "summarizes the conversation to free context",
   cost: "session cost and tokens",

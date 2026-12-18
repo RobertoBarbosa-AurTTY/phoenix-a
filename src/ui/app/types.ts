@@ -32,6 +32,8 @@ export type FileEditorBack = "agents" | "tickets" | "flows";
 export type Overlay =
   | { kind: "palette"; query: string; index: number }
   | { kind: "help" }
+  /** /usage (or a click on the plan gauge): Claude Code's report, fetched apart from the chat; no text = loading. */
+  | { kind: "usage"; text?: string; error?: string }
   /** ctrl+d: today's usage per backend, computed when it opens. */
   | { kind: "dashboard"; data: Dashboard }
   /** ctrl+h (or ctrl+backspace): today's requests of every AI, with time and place. */

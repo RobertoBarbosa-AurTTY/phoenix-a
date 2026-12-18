@@ -122,7 +122,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     if (!step) return setOverlay(null);
     return setOverlay({ ...o, scroll: Math.max(0, Math.min(max, o.scroll + step)) });
   }
-  if (o.kind === "help" || o.kind === "dashboard") return setOverlay(null);
+  if (o.kind === "help" || o.kind === "dashboard" || o.kind === "usage") return setOverlay(null);
 
   if (o.kind === "flows") {
     const list = flows.flows;

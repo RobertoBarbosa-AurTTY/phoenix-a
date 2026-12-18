@@ -16,7 +16,7 @@ import { modelsRows } from "./models.js";
 import { noteEditRows, notesRows } from "./notes.js";
 import { historyRows } from "./history.js";
 import { dashboardRows } from "./dashboard.js";
-import { helpRows, paletteRows, promptRows, restartRows } from "./simple.js";
+import { helpRows, paletteRows, promptRows, restartRows, usageRows } from "./simple.js";
 import { sourceRows } from "./source.js";
 import { ticketsRows } from "./tickets.js";
 
@@ -53,5 +53,7 @@ export function overlayRows(o: Overlay, ctx: OverlayContext): Row[] {
       return historyRows(o.data, o.scroll, ctx);
     case "help":
       return helpRows(ctx);
+    case "usage":
+      return usageRows(o, ctx);
   }
 }

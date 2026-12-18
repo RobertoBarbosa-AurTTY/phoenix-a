@@ -36,6 +36,36 @@ export interface PlanLimits {
   at: number;
 }
 
+/**
+ * The plan percentages in Claude Code's /usage report ("Current session: 38% used · …",
+ * "Current week (all models): 38% used · …"). The report is read when /usage runs, so it is
+ * newer than the last rate_limit_event, which came with the previous request.
+ */
+export function limitsFromUsageReport(text: string): { session?: number; week?: number } | undefined {
+  const session = text.match(/^\s*Current session:\s*(\d{1,3}(?:\.\d+)?)%\s+used\b/im);
+  const week = text.match(/^\s*Current week \(all models\):\s*(\d{1,3}(?:\.\d+)?)%\s+used\b/im);
+  if (!session && !week) return undefined;
+  return {
+    ...(session ? { session: Number(session[1]) / 100 } : {}),
+    ...(week ? { week: Number(week[1]) / 100 } : {}),
+  };
+}
+
+/**
+ * The shown limits after a /usage report: its percentages, the reset times kept from the last
+ * rate_limit_event unless they already passed (a passed reset would zero the new numbers).
+ */
+export function applyUsageReport(prev: PlanLimits | undefined, r: { session?: number; week?: number }, now = Date.now()): PlanLimits {
+  const live = (resets: number | undefined) => (resets && resets * 1000 > now ? resets : undefined);
+  return {
+    session: r.session ?? prev?.session,
+    week: r.week ?? prev?.week,
+    sessionResets: r.session !== undefined ? live(prev?.sessionResets) : prev?.sessionResets,
+    weekResets: r.week !== undefined ? live(prev?.weekResets) : prev?.weekResets,
+    at: now,
+  };
+}
+
 /** Normalized events the UI consumes; the raw stream-json is handled only here. */
 export type SessionEvent =
   | { type: "init"; sessionId: string; model: string; mcpServers: McpServer[]; slashCommands: string[] }
@@ -66,7 +96,9 @@ export type SessionEvent =
       turnTokens?: Record<string, ModelTokens>;
     }
   | { type: "exit"; code: number | null; error?: string }
-  | { type: "limits"; limits: PlanLimits };
+  | { type: "limits"; limits: PlanLimits }
+  /** Percentages read from a /usage report: they update the ones shown, keeping the reset times. */
+  | { type: "limits-report"; session?: number; week?: number };
 
 /** What one line produced: events for the UI and, for an unknown control request, a reply to write back. */
 export interface Parsed {
@@ -191,8 +223,10 @@ export class StreamParser {
           };
         }
         this.modelTotals = totals;
+        const report = typeof msg.result === "string" ? limitsFromUsageReport(msg.result) : undefined;
         return {
           events: [
+            ...(report ? [{ type: "limits-report" as const, ...report }] : []),
             {
               type: "result",
               sessionId: msg.session_id,

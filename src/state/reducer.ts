@@ -411,6 +411,7 @@ function sessionReducer(tab: Tab, e: SessionEvent, extra: SessionExtra): Tab {
       };
     }
     case "limits":
+    case "limits-report":
       return tab;
     case "exit": {
       if (!tab.busy && !e.error) return tab;

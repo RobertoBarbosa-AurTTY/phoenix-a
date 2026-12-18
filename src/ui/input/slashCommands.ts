@@ -12,7 +12,7 @@ import * as ed from "../editor.js";
 import { openModels } from "./models.js";
 import { showTrace, showUsage } from "./reports.js";
 import { runRequest } from "./req.js";
-import { deepseekReport } from "./actions.js";
+import { deepseekReport, openUsage } from "./actions.js";
 import { isDeepseekModel } from "../../providers/deepseek.js";
 import { tabModel } from "../../state/reducer.js";
 import { isWorkProject, setWorkProject } from "../../lib/workProjects.js";
@@ -80,8 +80,10 @@ export function runCommand(ctl: Ctl, name: string, arg: string): boolean {
     case "usage": {
       // DeepSeek bills per token: Claude Code's /cost would price it as Claude.
       const model = tabModel(tab, state, agents.activeAgent?.model);
-      if (!isDeepseekModel(model)) return false;
-      deepseekReport(ctl, model!);
+      if (isDeepseekModel(model)) deepseekReport(ctl, model!);
+      // /usage opens as a popup, out of the conversation; /cost and /balance go on as before.
+      else if (name === "usage") openUsage(ctl);
+      else return false;
       return true;
     }
     case "deepseek":
