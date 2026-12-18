@@ -8,6 +8,7 @@ import { type MutableRefObject, useMemo, useState } from "react";
 import { basename } from "node:path";
 import type { FlowTrigger } from "../../lib/flows.js";
 import { pushTicketNow } from "../../lib/sync.js";
+import { listSessionNotes } from "../../lib/sessionNotes.js";
 import { type Ticket, type TicketStatus, listTickets, updateTicket } from "../../lib/tickets.js";
 import * as ed from "../editor.js";
 import { I } from "../icons.js";
@@ -25,7 +26,9 @@ export function useTickets(core: AppCore, view: ViewState, flows: Flows, listene
   listeners.current.ticketsChanged = reloadTickets;
 
   const allTickets = useMemo(() => listTickets(), [ticketsVersion]);
+  const allSessions = useMemo(() => listSessionNotes(), [ticketsVersion]);
   const project = basename(tab.cwd);
+  const projectSessions = allSessions.filter((s) => basename(s.project) === project);
   const projectTickets = allTickets.filter((x) => x.project === project);
   const pendingTickets = projectTickets.filter((x) => x.status === "open");
   const historyTickets = projectTickets.filter((x) => x.status !== "open");
@@ -60,7 +63,7 @@ export function useTickets(core: AppCore, view: ViewState, flows: Flows, listene
           editor: ed.setText(ticket.result),
         });
 
-  return { allTickets, project, projectTickets, pendingTickets, historyTickets, reloadTickets, openTickets, setTicketStatus, askTicketResult };
+  return { allTickets, project, projectTickets, pendingTickets, historyTickets, projectSessions, reloadTickets, openTickets, setTicketStatus, askTicketResult };
 }
 
 export type Tickets = ReturnType<typeof useTickets>;

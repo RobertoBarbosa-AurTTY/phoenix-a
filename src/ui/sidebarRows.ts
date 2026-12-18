@@ -2,7 +2,8 @@ import { I } from "./icons.js";
 import { type Row, type Seg, blankRow, fit, segsWidth } from "../text/segments.js";
 import type { Theme } from "../theme.js";
 import type { Tab } from "../state/types.js";
-import type { Ticket } from "../lib/tickets.js";
+import { type Ticket, shortWhen } from "../lib/tickets.js";
+import type { SessionNote } from "../lib/sessionNotes.js";
 
 export interface SidebarView {
   focused: boolean;
@@ -11,6 +12,8 @@ export interface SidebarView {
   tickets?: Ticket[];
   /** Finished and cancelled tickets, newest first; undefined when tickets are off. */
   history?: Ticket[];
+  /** Obsidian session notes of this project, newest first. */
+  sessions?: SessionNote[];
 }
 
 export const MINI_WIDTH = 6;
@@ -104,6 +107,16 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
     { segs: [bar, ...fit([{ text: "  " + meta, fg: t.dim, bg }], inner, bg)], bg, action: "conv:0" },
     blankRow(),
   ];
+
+  // Past conversations (Obsidian session notes) sit right under "new conversation".
+  if (view.sessions?.length) {
+    top.push(sep(), blankRow(), { ...title("CONVERSATIONS", String(view.sessions.length)), action: "tickets:all" });
+    for (const s of view.sessions.slice(0, 5)) {
+      top.push({ ...pad([{ text: `  ${shortWhen(s.started)} `, fg: t.dim }, { text: s.title, fg: t.text }]), action: "tickets:all" });
+    }
+    if (view.sessions.length > 5) top.push({ ...pad([{ text: `  … +${view.sessions.length - 5}`, fg: t.dim }]), action: "tickets:all" });
+    top.push(blankRow());
+  }
 
   // The ticket history sits right under "new conversation": done work is reference, not work to do.
   if (view.history?.length) {

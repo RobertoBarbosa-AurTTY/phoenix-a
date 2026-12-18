@@ -5,6 +5,7 @@
  */
 import type { Agent } from "../../lib/agents.js";
 import type { Flow } from "../../lib/flows.js";
+import type { SessionNote } from "../../lib/sessionNotes.js";
 import type { Ticket } from "../../lib/tickets.js";
 import type { Theme } from "../../theme.js";
 import type { PaletteAction } from "../app/types.js";
@@ -31,6 +32,8 @@ export interface OverlayContext {
   pendingTickets: Ticket[];
   /** Done and cancelled: the rest of the project's history. */
   historyTickets: Ticket[];
+  /** Obsidian session notes of the project, newest first. */
+  projectSessions: SessionNote[];
   /** Model of the active tab (for the model picker). */
   tabModel?: string;
   /** Palette entries matching the current query. */

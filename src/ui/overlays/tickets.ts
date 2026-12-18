@@ -11,7 +11,7 @@ export const ticketsShown = (ctx: Pick<OverlayContext, "pendingTickets" | "histo
   all ? ctx.historyTickets : ctx.pendingTickets;
 
 export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): Row[] {
-  const { t, chatH, chatOuterW, projectTickets, pendingTickets, historyTickets, project } = ctx;
+  const { t, chatH, chatOuterW, projectTickets, pendingTickets, historyTickets, projectSessions, project } = ctx;
   const { boxW, inner } = boxWidths(ctx);
   const list = ticketsShown(ctx, all);
   const finished = projectTickets.filter((x) => x.status === "done").length;
@@ -56,7 +56,27 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
       ],
     });
   }
-  const room = Math.max(3, chatH - 7 - detail.length);
+  /** Obsidian session notes of the project, shown on the history tab above the tickets. */
+  const sessionRows: Row[] = [];
+  if (all) {
+    if (!projectSessions.length) sessionRows.push({ segs: [{ text: "no conversations saved in Obsidian for this project yet.", fg: t.dim }] });
+    else {
+      sessionRows.push({ segs: [{ text: `conversations (${projectSessions.length})`, fg: t.dim }] });
+      const maxTitle = Math.max(0, inner - 14);
+      for (const s of projectSessions.slice(0, 5)) {
+        const title = s.title.length > maxTitle ? (maxTitle > 0 ? `${s.title.slice(0, maxTitle - 1)}…` : "") : s.title;
+        sessionRows.push({
+          segs: [
+            { text: "  " },
+            { text: shortWhen(s.started).padEnd(12), fg: t.dim },
+            { text: title, fg: t.text },
+          ],
+        });
+      }
+      sessionRows.push({ segs: [{ text: "─".repeat(inner), fg: t.dim }] });
+    }
+  }
+  const room = Math.max(3, chatH - 7 - detail.length - sessionRows.length);
   const rows: Row[] = list
     .slice(Math.max(0, Math.min(index - room + 1, list.length - room)))
     .slice(0, room)
@@ -86,6 +106,7 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
     },
     statsRow(),
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },
+    ...sessionRows,
     ...rows,
   ];
   if (!list.length)

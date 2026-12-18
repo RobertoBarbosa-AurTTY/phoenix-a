@@ -173,7 +173,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       ? buildMiniSidebar(tab, middleH, t)
       : buildSidebar(
           tab,
-          { focused: focus === "sidebar", cursor: view.sidebarCursor, tickets: state.tickets ? tickets.pendingTickets : undefined, history: state.tickets ? tickets.historyTickets : undefined },
+          { focused: focus === "sidebar", cursor: view.sidebarCursor, tickets: state.tickets ? tickets.pendingTickets : undefined, history: state.tickets ? tickets.historyTickets : undefined, sessions: tickets.projectSessions },
           sidebarW,
           middleH,
           t,
@@ -187,6 +187,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
       ...overlayRows(overlay, {
         t, chatW, chatOuterW, chatH, cwd: tab.cwd, spinner,
         project: tickets.project, projectTickets: tickets.projectTickets, pendingTickets: tickets.pendingTickets, historyTickets: tickets.historyTickets,
+        projectSessions: tickets.projectSessions,
         agents: agents.agents, activeAgentId: state.agent, flows: flows.flows, paletteFiltered, tabModel: model,
       }),
     ];
