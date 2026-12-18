@@ -6,7 +6,8 @@
 
 <p align="center">
   <b>A terminal chat UI for Claude Code, made for day-to-day backend work.</b><br>
-  Claude's edits, logs, stack traces and your code in one window, with the mouse working everywhere.
+  Claude's edits, logs, stack traces and your code in one window, with the mouse working everywhere.<br>
+  The default model is an orchestrator: Claude decides and reviews, cheap work goes to DeepSeek, and it asks before changing your folder.
 </p>
 
 <p align="center">
@@ -29,6 +30,7 @@
 ## Contents
 
 - [Why](#why)
+- [DeepClaude: orchestration, economy and autonomy](#deepclaude-orchestration-economy-and-autonomy)
 - [Quick start](#quick-start)
 - [Features](#features)
 - [Log triage MCP (optional)](#log-triage-mcp-optional)
@@ -56,6 +58,62 @@ freely between Phoenix A and Claude Code.
 | ▦ **Rich answers** | tables, callouts, bar charts and progress bars rendered in the terminal |
 | ▣ **Paste screenshots** | `ctrl+v` attaches an image, with a thumbnail in your bubble |
 | ◔ **Economical by default** | Sonnet, low effort and short answers, with plan usage in the status bar |
+| ◈ **Orchestrated by default** | Claude decides and reviews; DeepSeek does the cheap work in a copy of your repo, and your folder only changes when you approve ([details](#deepclaude-orchestration-economy-and-autonomy)) |
+
+## DeepClaude: orchestration, economy and autonomy
+
+Phoenix A runs on DeepClaude by default. Claude (Sonnet, or Opus chosen per tab) decides, plans and
+reviews, while DeepSeek does the cheap work through the `deepseek` MCP that phx starts itself. phx
+appends the routing rule to the system prompt, so the setup behaves the same on every machine; without
+Deno it runs as plain Claude.
+
+```
+you
+ └─> Claude (Sonnet, or Opus per tab): decide, plan, review
+      └─> routing
+           ├─> free text tools: summarize_document, extract
+           └─> paid delegate_code, in a copy of the repo
+                └─> real test, exit code
+                     └─> diff
+                          └─> your approval (apply_delegation)
+                               └─> apply to your folder
+```
+
+### How work is routed
+
+| Work | Tool | Cost | Asks you? |
+| --- | --- | --- | --- |
+| Summaries, docs, classifications | `summarize_document` | Free (200/day) | No |
+| Extraction and lists | `extract` | Free (200/day) | No |
+| Well-scoped code changes | `delegate_code` | Paid | Yes |
+| Applying a patch | `apply_delegation` | n/a | Yes |
+| Architecture, business rules, security-sensitive work, commits | Stays with Claude | n/a | n/a |
+
+- `delegate_code` works on a git worktree copy of the repo and returns a patch, the diff and the real
+  exit code of the test run there. Your folder does not change.
+- A patch whose test failed is never applied; `discard_delegation` drops it.
+- Only `apply_delegation` changes your folder, and it asks first. Level `pro` is accepted only after
+  2 `flash` failures in the same project.
+
+### Economy
+
+- `ctrl+d` opens a panel with today's usage, what routing saved and the delegation success rate.
+- `/trace` lists the latest calls with model, tokens and cost.
+- `/economy` prunes old tool outputs on the free model.
+- `summarize_document` and `extract` are free (200 calls per day each). `delegate_code` is paid
+  credit, and the routing rule spends the free tools first.
+
+### Autonomy and guard rails
+
+- Runs without asking: `summarize_document`, `extract`, `discard_delegation`. They change nothing in
+  your folder.
+- Asks first: `delegate_code` (it costs money and sends code out) and `apply_delegation` (it changes
+  your folder).
+- `/work` marks a project as work. There `delegate_code` and `apply_delegation` are denied, because
+  the executor sends code unmasked. `summarize_document` and `extract` still work, because they mask
+  secrets and personal data before sending.
+
+<!-- TODO screenshots: ctrl+d economy panel; permission card for delegate_code; test panel -->
 
 ## Quick start
 
