@@ -12,7 +12,7 @@ export function slashSuggestions(query: string, commands: string[]): ListItem[] 
   const names = new Set([...Object.keys(CLAUDE_COMMANDS), ...commands]);
   const remote = [...names]
     .filter((c) => !LOCAL_COMMANDS.some((l) => l.name === c))
-    .map((c) => ({ name: c, description: CLAUDE_COMMANDS[c] ?? "skill / comando do Claude Code" }));
+    .map((c) => ({ name: c, description: CLAUDE_COMMANDS[c] ?? "Claude Code skill / command" }));
   return [...LOCAL_COMMANDS, ...remote]
     .filter((c) => c.name.toLowerCase().includes(q))
     .sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)))

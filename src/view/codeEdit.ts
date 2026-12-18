@@ -50,13 +50,13 @@ export function codeEditorRows(ce: Omit<CodeEdit, "target">, cols: number, t: Th
 
   const head: Seg[] = [
     { text: ` ${I.edit} `, fg: t.yellow, bold: true },
-    { text: `editando ${ce.label}`, fg: t.white },
-    ...(changed ? [{ text: "  ● alterado", fg: t.yellow }] : []),
+    { text: `editing ${ce.label}`, fg: t.white },
+    ...(changed ? [{ text: "  ● modified", fg: t.yellow }] : []),
   ];
   const buttons: Seg[] = [
     { text: ` ${I.save} ${saveLabel} `, fg: t.bg, bg: changed ? t.green : t.dim, bold: true, action: "ce:save" },
     { text: "  " },
-    { text: "esc cancelar ", fg: t.dim, action: "ce:cancel" },
+    { text: "esc cancel ", fg: t.dim, action: "ce:cancel" },
   ];
   const gap = Math.max(1, cols - segsWidth(head) - segsWidth(buttons));
   const rows: Row[] = [
@@ -91,7 +91,7 @@ export function codeEditorRows(ce: Omit<CodeEdit, "target">, cols: number, t: Th
   rows.push({
     segs: [
       {
-        text: " ⏎ nova linha · tab indenta · clique posiciona o cursor · ctrl+s salva",
+        text: " ⏎ new line · tab indents · click places the cursor · ctrl+s saves",
         fg: t.dim,
         italic: true,
         bg: t.codeBg,
@@ -113,7 +113,7 @@ export function replaceCodeBlock(source: string, n: number, code: string): strin
     const lang = (fence[2] ?? "").toLowerCase();
     let j = i + 1;
     while (j < lines.length && !lines[j]!.trimStart().startsWith(fence[1]!)) j++;
-    const special = ["chart", "bar", "bars", "grafico", "gráfico", "progress", "progresso"].includes(lang);
+    const special = ["chart", "bar", "bars", "progress"].includes(lang);
     if (!special) {
       if (index === n) return [...lines.slice(0, i + 1), code, ...lines.slice(j)].join("\n");
       index++;
@@ -133,7 +133,7 @@ export function codeBlockAt(source: string, n: number): { code: string; lang: st
     const lang = (fence[2] ?? "").toLowerCase();
     let j = i + 1;
     while (j < lines.length && !lines[j]!.trimStart().startsWith(fence[1]!)) j++;
-    const special = ["chart", "bar", "bars", "grafico", "gráfico", "progress", "progresso"].includes(lang);
+    const special = ["chart", "bar", "bars", "progress"].includes(lang);
     if (!special) {
       if (index === n) return { code: lines.slice(i + 1, j).join("\n"), lang };
       index++;

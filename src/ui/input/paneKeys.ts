@@ -1,6 +1,6 @@
 /**
  * Keys for each pane when no overlay is open: the message input, the chat
- * (tool rows), the sidebar ("nova conversa"), the logs panel and the bubble
+ * (tool rows), the sidebar ("new conversation"), the logs panel and the bubble
  * code editor. `cycleFocus` moves between panes with tab.
  */
 import { clipboardText } from "../../lib/image.js";

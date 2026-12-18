@@ -44,7 +44,7 @@ export function useCodeEdit(core: AppCore, view: ViewState, sessions: Sessions) 
         target: { kind: "perm", toolId: p.toolUseId },
         editor: { value: text, cursor: 0 },
         lang: p.toolName === "Bash" ? "sh" : file ? langOf(file) : "json",
-        label: file ? shortFile(file) : p.toolName === "Bash" ? "comando" : p.toolName,
+        label: file ? shortFile(file) : p.toolName === "Bash" ? "command" : p.toolName,
         original: text,
       };
       view.drafts.current.set(`${tab.id}:before-edit`, view.editor);
@@ -70,7 +70,7 @@ export function useCodeEdit(core: AppCore, view: ViewState, sessions: Sessions) 
         target: { kind: "block", blockId, n: Number(n) },
         editor: { value: found.code, cursor: 0 },
         lang: found.lang,
-        label: `bloco ${found.lang || "de código"}`,
+        label: `${found.lang || "code"} block`,
         original: found.code,
       };
     }
@@ -88,14 +88,14 @@ export function useCodeEdit(core: AppCore, view: ViewState, sessions: Sessions) 
       const p = tab.permission;
       if (!p) return close();
       const updated = withEditedField(p.input, p.toolName, v);
-      if (!updated) return notice("JSON inválido: corrija ou tecle esc para voltar", "error");
+      if (!updated) return notice("invalid JSON: fix it or press esc to go back", "error");
       if (changed) {
         const diff = computeDiff(tab.cwd, p.toolName, updated);
         dispatch({ type: "patch-tool", tabId: tab.id, toolId: p.toolUseId, patch: { input: updated, ...(diff ? { diff } : {}) } });
         dispatch({
           type: "add-context",
           tabId: tab.id,
-          text: `[O usuário ajustou manualmente sua ação ${p.toolName}${ce.label ? ` em ${ce.label}` : ""} antes de permitir. Versão aplicada:\n${fence(v)}]`,
+          text: `[The user manually adjusted your ${p.toolName} action${ce.label ? ` on ${ce.label}` : ""} before allowing it. Applied version:\n${fence(v)}]`,
         });
       }
       close();
@@ -112,20 +112,20 @@ export function useCodeEdit(core: AppCore, view: ViewState, sessions: Sessions) 
       const current = readOrNull(path);
       const after = ce.original;
       let next: string;
-      if (current === null) return notice(`${ce.label} não existe mais`, "error");
+      if (current === null) return notice(`${ce.label} no longer exists`, "error");
       if (b.name === "Write") {
-        if (current !== after) return notice(`${ce.label} mudou depois desta edição: não salvei para não perder nada`, "error");
+        if (current !== after) return notice(`${ce.label} changed after this edit: not saved, so nothing is lost`, "error");
         next = v;
       } else {
         // The edited snippet must still be in the file exactly once, or we could overwrite the wrong place.
         const count = after ? current.split(after).length - 1 : 0;
-        if (count !== 1) return notice(`não achei o trecho desta edição em ${ce.label} (o arquivo mudou depois): não salvei`, "error");
+        if (count !== 1) return notice(`could not find this edit's snippet in ${ce.label} (the file changed since): not saved`, "error");
         next = current.replace(after, () => v);
       }
       try {
         writeFileSync(path, next);
       } catch (err) {
-        return notice(`não consegui salvar ${ce.label}: ${(err as Error).message}`, "error");
+        return notice(`could not save ${ce.label}: ${(err as Error).message}`, "error");
       }
       const input = b.name === "Write" ? { ...b.input, content: v } : { ...b.input, new_string: v };
       dispatch({
@@ -137,9 +137,9 @@ export function useCodeEdit(core: AppCore, view: ViewState, sessions: Sessions) 
       dispatch({
         type: "add-context",
         tabId: tab.id,
-        text: `[O usuário editou manualmente ${ce.label} depois da sua alteração. O trecho agora é:\n${fence(v)}]`,
+        text: `[The user manually edited ${ce.label} after your change. The snippet is now:\n${fence(v)}]`,
       });
-      notice(`${I.edit} salvo em ${ce.label}`);
+      notice(`${I.edit} saved to ${ce.label}`);
       return close();
     }
 
@@ -150,7 +150,7 @@ export function useCodeEdit(core: AppCore, view: ViewState, sessions: Sessions) 
     dispatch({
       type: "add-context",
       tabId: tab.id,
-      text: `[O usuário ajustou manualmente um bloco de código da sua resposta. Versão dele:\n${fence(v)}]`,
+      text: `[The user manually adjusted a code block of your answer. Their version:\n${fence(v)}]`,
     });
     close();
   }

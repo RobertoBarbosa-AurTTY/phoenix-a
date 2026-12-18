@@ -3,22 +3,23 @@
  * Neon Postgres database. What syncs:
  * - the global settings in SYNCED_SETTINGS, each key with its own timestamp,
  *   so changes to different keys on two machines both survive;
- * - the .md files under the global agentes/ and orquestracao/ folders;
+ * - the .md files under the global agents/ and flows/ folders;
  * - the tickets table (the local ticket notes are its offline copy);
- * - the usage history (append-only), for /gastos.
+ * - the usage history (append-only), for /spending.
  * Everything else (tabs, sidebar, caches, API keys, conversations) stays
  * local. Without a connection file or network the app just keeps its files.
  *
  * Merge: three-way against what this machine saw at its last sync (the
  * "base", kept in ~/.local/state/phoenix-a/sync.json). Only one side changed
  * → that side wins. Both changed → the newer one wins; for agents and flows
- * the other version is kept as "<name> (conflito <machine>).md". A deleted
+ * the other version is kept as "<name> (conflict <machine>).md". A deleted
  * file stays in the database as a tombstone, so a machine that still has it
  * does not send it back.
  *
  * `SyncEngine` holds one machine's view (folders, state file, store); tests
  * run two engines against one memoryStore. The app uses `defaultEngine()`.
  */
+import { migrateRemote } from "./migrate.js";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -50,9 +51,9 @@ export type SyncedKey = (typeof SYNCED_SETTINGS)[number];
 export type SyncedSettings = Partial<Record<SyncedKey, unknown>>;
 
 /** Folder name in the database → local folder. */
-export type Root = "agentes" | "orquestracao" | "tickets";
+export type Root = "agents" | "flows" | "tickets";
 /** Tickets carry an id inside: a conflict copy would duplicate it, so the newer version just wins. */
-const KEEPS_CONFLICT_COPY: Record<Root, boolean> = { agentes: true, orquestracao: true, tickets: false };
+const KEEPS_CONFLICT_COPY: Record<Root, boolean> = { agents: true, flows: true, tickets: false };
 
 export const neonUrlFile = join(configDir, "neon.url");
 const defaultStateFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "sync.json");
@@ -70,7 +71,7 @@ interface SyncState {
   lastSync?: string;
   /** The other machine that last wrote something, and when. */
   peer?: { machine: string; at: string };
-  /** "agentes/tutor.md" → hash at the last sync (null = known deleted). */
+  /** "agents/tutor.md" → hash at the last sync (null = known deleted). */
   files: Record<string, string | null>;
   /** Ticket uid → note content hash at the last sync, to tell who changed what. */
   tickets?: Record<string, string>;
@@ -113,7 +114,7 @@ export interface SyncResult {
 
 const json = (v: unknown) => JSON.stringify(v ?? null);
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 32);
-const conflictName = (path: string, machine: string) => path.replace(/\.md$/, ` (conflito ${machine}).md`);
+const conflictName = (path: string, machine: string) => path.replace(/\.md$/, ` (conflict ${machine}).md`);
 
 interface LocalFile {
   path: string;
@@ -171,7 +172,7 @@ export class SyncEngine {
 
   setMachineName(name: string): string | undefined {
     const clean = name.trim().toLowerCase().replace(/\s+/g, "-");
-    if (!/^[\w.-]{1,32}$/.test(clean)) return "use só letras, números, ponto, hífen ou _ (até 32)";
+    if (!/^[\w.-]{1,32}$/.test(clean)) return "use only letters, digits, dot, hyphen or _ (up to 32)";
     this.loadState().machine = clean;
     this.saveState();
     return undefined;
@@ -338,7 +339,8 @@ export class SyncEngine {
     await db.ensure();
     const s = this.loadState();
     const me = this.machineName();
-    const result: SyncResult = { settings: {}, pulled: { agentes: 0, orquestracao: 0, tickets: 0 }, pushed: 0, conflicts: [] };
+    await migrateRemote(db, me, this.now());
+    const result: SyncResult = { settings: {}, pulled: { agents: 0, flows: 0, tickets: 0 }, pushed: 0, conflicts: [] };
     let peer: { machine: string; at: Date } | undefined;
     const seePeer = (machine: string, at: Date) => {
       if (machine !== me && (!peer || at > peer.at)) peer = { machine, at };
@@ -655,7 +657,7 @@ let engine: SyncEngine | undefined;
 
 export function defaultEngine(): SyncEngine {
   return (engine ??= new SyncEngine({
-    roots: { agentes: globalAgentsDir, orquestracao: globalFlowsDir, tickets: ticketsDir() },
+    roots: { agents: globalAgentsDir, flows: globalFlowsDir, tickets: ticketsDir() },
     stateFile: defaultStateFile,
     usageFile,
     store: () => pgStore(readFileSync(neonUrlFile, "utf8").trim()),

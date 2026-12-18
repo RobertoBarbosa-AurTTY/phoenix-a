@@ -19,7 +19,7 @@ export type Action =
   | { type: "dequeue"; tabId: string }
   | { type: "shell"; tabId: string; command: string; output: string; exitCode: number }
   | { type: "notice"; tabId: string; text: string; tone: "info" | "error" }
-  /** A Markdown message made by Phoenix itself (/gastos, /req); `context` also goes to the model with the next message. */
+  /** A Markdown message made by Phoenix itself (/spending, /req); `context` also goes to the model with the next message. */
   | { type: "add-report"; tabId: string; text: string; context?: string }
   | { type: "new-conversation"; tabId: string }
   /** The live session was too big: drop it and carry a short brief into the next one. */
@@ -174,7 +174,7 @@ function tabReducer(tab: Tab, action: Action): Tab {
       if (blocks.length === tab.blocks.length) return tab;
       return {
         ...tab,
-        blocks: [...blocks, { kind: "notice", id: nextId(), text: "dúvidas à parte tiradas do contexto", tone: "info" }],
+        blocks: [...blocks, { kind: "notice", id: nextId(), text: "side questions removed from context", tone: "info" }],
         ...(action.keepSession ? {} : { sessionId: undefined }),
         ...(action.resetContext ? { contextUsed: 0 } : {}),
       };
@@ -192,7 +192,7 @@ function tabReducer(tab: Tab, action: Action): Tab {
         ],
         pendingContext: [
           ...tab.pendingContext,
-          `Saída de \`${action.command}\` (código ${action.exitCode}):\n\`\`\`\n${action.output.slice(-8000)}\n\`\`\``,
+          `Output of \`${action.command}\` (exit code ${action.exitCode}):\n\`\`\`\n${action.output.slice(-8000)}\n\`\`\``,
         ],
       };
     case "add-flow":

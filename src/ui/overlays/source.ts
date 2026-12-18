@@ -26,12 +26,12 @@ export function sourceRows(path: string, line: number, ctx: OverlayContext): Row
     ];
     body.push({ segs: fit(segs, inner, bg).map((s) => ({ ...s, bg: s.bg ?? bg })) });
   }
-  if (!lines.length) body.push({ segs: [{ text: "não consegui ler o arquivo", fg: t.red }] });
+  if (!lines.length) body.push({ segs: [{ text: "couldn't read the file", fg: t.red }] });
   body.push(blankRow(), {
     segs: [
-      { text: ` ${I.chat} mencionar no chat `, fg: t.bg, bg: t.accent, bold: true, action: "srcmention" },
+      { text: ` ${I.chat} mention in chat `, fg: t.bg, bg: t.accent, bold: true, action: "srcmention" },
       { text: "   " },
-      { text: "⏎ / @ menciona · esc fecha", fg: t.dim },
+      { text: "⏎ / @ mention · esc close", fg: t.dim },
     ],
   });
   return boxRows(`${shortPath(path, ctx.cwd)}:${line}`, body, chatW, t, boxW);

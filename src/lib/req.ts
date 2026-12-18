@@ -2,7 +2,7 @@
  * /req: an HTTP request from the chat, and its answer as a message the model
  * also sees. Syntax:
  *
- *   /req [MÉTODO] <url> [-H "Nome: valor"]... [corpo]
+ *   /req [METHOD] <url> [-H "Name: value"]... [body]
  *
  * - a URL starting with "/" uses the last base (scheme://host:port) used in
  *   the same project;
@@ -46,13 +46,13 @@ function token(s: string, i: number): { text: string; next: number } | undefined
 export function parseReq(input: string): ReqSpec | string {
   let i = 0;
   let t = token(input, i);
-  if (!t) return "use: /req [MÉTODO] <url> [-H \"Nome: valor\"] [corpo]";
+  if (!t) return "use: /req [METHOD] <url> [-H \"Name: value\"] [body]";
   let method = "";
   if (METHODS.includes(t.text.toUpperCase())) {
     method = t.text.toUpperCase();
     i = t.next;
     t = token(input, i);
-    if (!t) return "falta a URL";
+    if (!t) return "missing URL";
   }
   const url = t.text;
   i = t.next;
@@ -61,9 +61,9 @@ export function parseReq(input: string): ReqSpec | string {
     const h = token(input, i);
     if (!h || (h.text !== "-H" && h.text !== "--header")) break;
     const v = token(input, h.next);
-    if (!v) return "falta o valor do -H";
+    if (!v) return "missing value for -H";
     const m = v.text.match(/^([^:]+):\s*(.*)$/);
-    if (!m) return `cabeçalho inválido: ${v.text} (use "Nome: valor")`;
+    if (!m) return `invalid header: ${v.text} (use "Name: value")`;
     headers.push([m[1]!.trim(), m[2]!]);
     i = v.next;
   }
@@ -107,17 +107,17 @@ export function resolveUrl(raw: string, cwd: string, file = stateFile): URL | st
   let text = raw;
   if (raw.startsWith("/")) {
     const base = loadState(file)[cwd]?.base;
-    if (!base) return `ainda não sei o servidor deste projeto: use a URL completa uma vez (ex.: /req http://localhost:3000${raw})`;
+    if (!base) return `no server known for this project yet: use the full URL once (e.g. /req http://localhost:3000${raw})`;
     text = base + raw;
   } else if (/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/.test(raw)) {
     text = `http://${raw}`;
   }
   try {
     const url = new URL(text);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return "só http:// e https://";
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "only http:// and https://";
     return url;
   } catch {
-    return `URL inválida: ${raw}`;
+    return `invalid URL: ${raw}`;
   }
 }
 
@@ -186,12 +186,12 @@ export function formatReq(spec: ReqSpec, url: URL, r: ReqResult): { markdown: st
   ];
   if (shown.length) lines.push("", ...shown.map(([k, v]) => `- \`${k}: ${v}\``));
   if (r.body) lines.push("", "```" + body.lang, view.text, "```");
-  if (view.cut) lines.push(`resposta cortada na tela: ${size(r.bytes)} no total`);
+  if (view.cut) lines.push(`response cut on screen: ${size(r.bytes)} in total`);
   const forModel = clip(body.text, 3000, 120);
   const context = [
-    `[O usuário testou um endpoint com /req: ${spec.method} ${url.href}${spec.body ? ` com corpo ${clip(spec.body, 500, 20).text}` : ""}`,
-    `→ ${r.status} ${r.statusText} em ${r.ms} ms.${shown.length ? ` Cabeçalhos: ${shown.map(([k, v]) => `${k}: ${v}`).join("; ")}.` : ""}`,
-    r.body ? `Corpo${forModel.cut ? " (início)" : ""}:\n\`\`\`\n${forModel.text}\n\`\`\`]` : "Sem corpo.]",
+    `[The user tested an endpoint with /req: ${spec.method} ${url.href}${spec.body ? ` with body ${clip(spec.body, 500, 20).text}` : ""}`,
+    `→ ${r.status} ${r.statusText} in ${r.ms} ms.${shown.length ? ` Headers: ${shown.map(([k, v]) => `${k}: ${v}`).join("; ")}.` : ""}`,
+    r.body ? `Body${forModel.cut ? " (start)" : ""}:\n\`\`\`\n${forModel.text}\n\`\`\`]` : "No body.]",
   ].join("\n");
   return { markdown: lines.join("\n"), context };
 }

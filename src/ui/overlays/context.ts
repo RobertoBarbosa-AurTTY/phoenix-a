@@ -29,7 +29,7 @@ export interface OverlayContext {
   flows: Flow[];
   projectTickets: Ticket[];
   pendingTickets: Ticket[];
-  /** Finalizados and cancelados: the rest of the project's history. */
+  /** Done and cancelled: the rest of the project's history. */
   historyTickets: Ticket[];
   /** Model of the active tab (for the model picker). */
   tabModel?: string;

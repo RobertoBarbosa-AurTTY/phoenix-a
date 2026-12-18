@@ -6,7 +6,7 @@ import { isWorkProject, setWorkProject } from "./workProjects.js";
 
 describe("work projects", () => {
   test("a marked folder covers its subfolders, not its neighbours", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "phx-trabalho-")), "trabalho.json");
+    const file = join(mkdtempSync(join(tmpdir(), "phx-work-")), "work.json");
     expect(isWorkProject("/w/erp", file)).toBe(false);
     setWorkProject("/w/erp", true, file);
     expect(isWorkProject("/w/erp", file)).toBe(true);

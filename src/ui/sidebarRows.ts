@@ -7,7 +7,7 @@ import type { Ticket } from "../lib/tickets.js";
 export interface SidebarView {
   focused: boolean;
   cursor: number;
-  /** Pending demand tickets of this project; undefined when tickets are off. */
+  /** Open demand tickets of this project; undefined when tickets are off. */
   tickets?: Ticket[];
   /** Finished and cancelled tickets, newest first; undefined when tickets are off. */
   history?: Ticket[];
@@ -54,23 +54,23 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
     return pad(segs);
   };
 
-  // Lower sections first, so the blank space goes between "nova conversa" and them.
+  // Lower sections first, so the blank space goes between "new conversation" and them.
   const lower: Row[] = [];
   if (view.tickets) {
-    lower.push(sep(), blankRow(), { ...title("TICKETS", view.tickets.length ? `${view.tickets.length} pendente${view.tickets.length > 1 ? "s" : ""}` : "ver", t.yellow), action: "tickets" });
-    if (view.tickets.length === 0) lower.push({ ...pad([{ text: "  nenhuma demanda pendente", fg: t.dim }]), action: "tickets" });
+    lower.push(sep(), blankRow(), { ...title("TICKETS", view.tickets.length ? `${view.tickets.length} open` : "view", t.yellow), action: "tickets" });
+    if (view.tickets.length === 0) lower.push({ ...pad([{ text: "  no open requests", fg: t.dim }]), action: "tickets" });
     for (const x of view.tickets.slice(0, 4)) {
       lower.push({ ...pad([{ text: `  ${I.ticket} `, fg: t.yellow }, { text: `#${x.id} `, fg: t.dim }, { text: x.title, fg: t.text }]), action: `ticketopen:${x.id}` });
     }
     if (view.tickets.length > 4) lower.push({ ...pad([{ text: `  … +${view.tickets.length - 4}`, fg: t.dim }]), action: "tickets" });
     lower.push(blankRow());
   }
-  lower.push(sep(), blankRow(), title("CONTEXTO"));
+  lower.push(sep(), blankRow(), title("CONTEXT"));
   const files = tab.contextFiles.slice(-6);
-  if (files.length === 0) lower.push(pad([{ text: "  nenhum arquivo ainda", fg: t.dim }]));
+  if (files.length === 0) lower.push(pad([{ text: "  no files yet", fg: t.dim }]));
   for (const f of files) lower.push(pad([{ text: `  ${I.file} `, fg: t.blue }, { text: f, fg: t.text }]));
   lower.push(blankRow(), title("MCP"));
-  if (tab.mcp.length === 0) lower.push(pad([{ text: tab.sessionId ? "  nenhum servidor" : "  (inicia na 1ª mensagem)", fg: t.dim }]));
+  if (tab.mcp.length === 0) lower.push(pad([{ text: tab.sessionId ? "  no servers" : "  (starts on the 1st message)", fg: t.dim }]));
   for (const s of tab.mcp.slice(0, 5)) {
     const ok = s.status === "connected";
     const failed = s.status === "failed";
@@ -81,8 +81,8 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
       ]),
     );
   }
-  lower.push(blankRow(), sep(), blankRow(), title("TAREFAS"));
-  if (tab.tasks.length === 0) lower.push(pad([{ text: "  sem tarefas", fg: t.dim }]));
+  lower.push(blankRow(), sep(), blankRow(), title("TASKS"));
+  if (tab.tasks.length === 0) lower.push(pad([{ text: "  no tasks", fg: t.dim }]));
   for (const task of tab.tasks.slice(0, 6)) {
     const [icon, color] =
       task.status === "completed" ? [I.done, t.green] : task.status === "in_progress" ? [I.progress, t.yellow] : [I.todo, t.dim];
@@ -93,11 +93,11 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
   const isCurrent = !tab.sessionId;
   const bg = view.focused || isCurrent ? t.selected : undefined;
   const bar: Seg = { text: isCurrent ? "▌" : " ", fg: t.accent, bg };
-  const meta = isCurrent && tab.blocks.length ? "agora · em andamento" : "ctrl+n";
+  const meta = isCurrent && tab.blocks.length ? "now · in progress" : "ctrl+n";
   const top: Row[] = [
     blankRow(),
     {
-      segs: [bar, ...fit([{ text: isCurrent ? "▸ " : "  ", fg: t.white, bg }, { text: `${I.plus} nova conversa`, fg: isCurrent ? t.white : t.green }], inner, bg)],
+      segs: [bar, ...fit([{ text: isCurrent ? "▸ " : "  ", fg: t.white, bg }, { text: `${I.plus} new conversation`, fg: isCurrent ? t.white : t.green }], inner, bg)],
       bg,
       action: "conv:0",
     },
@@ -105,11 +105,11 @@ export function buildSidebar(tab: Tab, view: SidebarView, cols: number, height: 
     blankRow(),
   ];
 
-  // The ticket history sits right under "nova conversa": done work is reference, not work to do.
+  // The ticket history sits right under "new conversation": done work is reference, not work to do.
   if (view.history?.length) {
-    top.push(sep(), blankRow(), { ...title("HISTÓRICO", String(view.history.length)), action: "tickets:all" });
+    top.push(sep(), blankRow(), { ...title("HISTORY", String(view.history.length)), action: "tickets:all" });
     for (const x of view.history.slice(0, 4)) {
-      const done = x.status === "finalizado";
+      const done = x.status === "done";
       top.push({
         ...pad([
           { text: `  ${done ? I.done : I.close} `, fg: done ? t.green : t.dim },

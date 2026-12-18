@@ -3,8 +3,8 @@
  *
  * Same sources as the ctrl+d panel (lib/dashboard.ts):
  * - usage.jsonl: the Phoenix tabs; "where" is the tab name.
- * - ~/.cache/deepseek/uso.jsonl: calls of the DeepSeek MCP; "where" is the project of the
- *   delegation (delegacoes.jsonl, same id) and the file named in the request.
+ * - ~/.cache/deepseek/usage.jsonl: calls of the DeepSeek MCP; "where" is the project of the
+ *   delegation (delegations.jsonl, same id) and the file named in the request.
  */
 import { type DelegationEvent, readDelegations } from "./delegations.js";
 import { type McpLine, readMcpUsage } from "./dashboard.js";
@@ -13,8 +13,8 @@ import { readUsage } from "./usage.js";
 
 export interface HistoryLine {
   at: string;
-  ia: string;
-  onde: string;
+  ai: string;
+  where: string;
   ms: number;
   /** Input + output + cache read, as in the ctrl+d panel. */
   tokens: number;
@@ -22,17 +22,17 @@ export interface HistoryLine {
 }
 
 export interface HistorySummary {
-  ia: string;
-  pedidos: number;
+  ai: string;
+  requests: number;
   tokens: number;
-  primeiro: string;
-  ultimo: string;
+  first: string;
+  last: string;
 }
 
 export interface History {
   day: string;
-  linhas: HistoryLine[];
-  resumo: HistorySummary[];
+  lines: HistoryLine[];
+  summary: HistorySummary[];
 }
 
 const localDayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -40,43 +40,43 @@ const localDayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).
 const PROVIDERS: Record<string, string> = { claude: "Claude", deepseek: "DeepSeek", free: "Free", copilot: "Copilot", grok: "Grok" };
 
 /** "File: src/jobs/x/tomticket_tickets.ts. Change…" → "x/tomticket_tickets.ts". */
-function arquivoDoPedido(pedido: string): string {
-  const m = pedido.match(/[\w.‹›-]*(?:\/[\w.‹›-]+)*\.[a-z]{1,5}\b/i);
+function fileOfRequest(request: string): string {
+  const m = request.match(/[\w.‹›-]*(?:\/[\w.‹›-]+)*\.[a-z]{1,5}\b/i);
   return m ? m[0].split("/").slice(-2).join("/") : "";
 }
 
 /** Pure: tests feed rows directly. */
-export function buildHistory(rows: UsageRow[], mcp: (McpLine & { id?: string; pedido?: string; ms?: number })[], delegacoes: DelegationEvent[] = [], now = new Date()): History {
+export function buildHistory(rows: UsageRow[], mcp: (McpLine & { id?: string; request?: string; ms?: number })[], delegations: DelegationEvent[] = [], now = new Date()): History {
   const day = localDayKey(now);
   const isToday = (iso: string) => localDayKey(new Date(iso)) === day;
-  const projetoDe = new Map<string, string>();
-  for (const d of delegacoes) if (d.evento === "criada" && d.projeto) projetoDe.set(d.id, d.projeto);
+  const projectOf = new Map<string, string>();
+  for (const d of delegations) if (d.event === "created" && d.project) projectOf.set(d.id, d.project);
 
-  const linhas: HistoryLine[] = [];
+  const lines: HistoryLine[] = [];
   for (const r of rows) {
     if (!isToday(r.at)) continue;
-    const nome = PROVIDERS[r.provider] ?? r.provider;
-    linhas.push({ at: r.at, ia: r.model && r.model !== r.provider ? `${nome} ${r.model.replace(/^deepseek-/, "")}` : nome, onde: `aba ${r.project}`, ms: r.duration_ms, tokens: r.tokens_in + r.tokens_out + r.cache_read, ok: r.ok });
+    const name = PROVIDERS[r.provider] ?? r.provider;
+    lines.push({ at: r.at, ai: r.model && r.model !== r.provider ? `${name} ${r.model.replace(/^deepseek-/, "")}` : name, where: `tab ${r.project}`, ms: r.duration_ms, tokens: r.tokens_in + r.tokens_out + r.cache_read, ok: r.ok });
   }
   for (const m of mcp) {
-    if (!isToday(m.em)) continue;
-    const ia = m.chave === "pago" ? `DeepSeek ${(m.modelo ?? "").replace(/^deepseek-/, "")}`.trim() : `Free ${m.chave}`;
-    const onde = [m.id ? projetoDe.get(m.id) : undefined, m.pedido ? arquivoDoPedido(m.pedido) : ""].filter(Boolean).join(" · ") || "MCP";
-    linhas.push({ at: m.em, ia: `${ia} (MCP)`, onde, ms: m.ms ?? 0, tokens: (m.tokens_in ?? 0) + (m.tokens_out ?? 0) + (m.cache_read ?? 0), ok: m.status === undefined || m.status === 200 });
+    if (!isToday(m.at)) continue;
+    const ai = m.key === "paid" ? `DeepSeek ${(m.model ?? "").replace(/^deepseek-/, "")}`.trim() : `Free ${m.key}`;
+    const where = [m.id ? projectOf.get(m.id) : undefined, m.request ? fileOfRequest(m.request) : ""].filter(Boolean).join(" · ") || "MCP";
+    lines.push({ at: m.at, ai: `${ai} (MCP)`, where: where, ms: m.ms ?? 0, tokens: (m.tokens_in ?? 0) + (m.tokens_out ?? 0) + (m.cache_read ?? 0), ok: m.status === undefined || m.status === 200 });
   }
-  linhas.sort((a, b) => a.at.localeCompare(b.at));
+  lines.sort((a, b) => a.at.localeCompare(b.at));
 
-  const porIa = new Map<string, HistorySummary>();
-  for (const l of linhas) {
-    const ia = l.ia.split(" ")[0];
-    const r = porIa.get(ia);
+  const perAi = new Map<string, HistorySummary>();
+  for (const l of lines) {
+    const ai = l.ai.split(" ")[0];
+    const r = perAi.get(ai);
     if (r) {
-      r.pedidos++;
+      r.requests++;
       r.tokens += l.tokens;
-      r.ultimo = l.at;
-    } else porIa.set(ia, { ia, pedidos: 1, tokens: l.tokens, primeiro: l.at, ultimo: l.at });
+      r.last = l.at;
+    } else perAi.set(ai, { ai: ai, requests: 1, tokens: l.tokens, first: l.at, last: l.at });
   }
-  return { day, linhas, resumo: [...porIa.values()] };
+  return { day, lines: lines, summary: [...perAi.values()] };
 }
 
 /** Today's history from the files of this machine. */

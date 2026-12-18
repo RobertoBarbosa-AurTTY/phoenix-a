@@ -1,9 +1,9 @@
 /**
  * A casual question that still sees the current conversation, then leaves it.
  *
- * The composer has a corner switch: "contexto" (the default) and "à parte".
+ * The composer has a corner switch: "context" (the default) and "aside".
  * A side question is answered with the session's reasoning, and every such
- * question stays on screen until the next "contexto" message. That message drops them from
+ * question stays on screen until the next "context" message. That message drops them from
  * the transcript, so later turns stay on the work.
  *
  * Claude, DeepSeek and the free model keep one JSONL file per session. Before
@@ -19,9 +19,12 @@ import type { Block } from "../state/types.js";
 
 /** One line, so it survives inside a JSONL record and can be found again. */
 export const ASIDE_MARK =
-  "[Dúvida à parte, fora do foco desta conversa. Responda com o que ela já sabe. Pode consultar arquivos se precisar, mas não edite nada nem mude o rumo do trabalho.]";
+  "[Side question, outside the focus of this conversation. Answer from what the conversation already knows. You may look at files if needed, but do not edit anything or change the direction of the work.]";
+const MARKS = [ASIDE_MARK];
+const hasMark = (s: string | Buffer) => MARKS.some((m) => s.includes(m));
 
-const PEELED = new RegExp(`^${ASIDE_MARK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\n\\n([\\s\\S]*)$`);
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const PEELED = new RegExp(`^(?:${MARKS.map(escape).join("|")})\\n\\n([\\s\\S]*)$`);
 
 /** The text the model receives for an aside on the live session. */
 export function withAside(text: string): string {
@@ -98,7 +101,7 @@ export async function snapshotFocus(file: string, backup: string): Promise<void>
   } catch {
     return;
   }
-  if (buf.includes(ASIDE_MARK)) {
+  if (hasMark(buf)) {
     try {
       await stat(backup);
     } catch {
@@ -109,8 +112,8 @@ export async function snapshotFocus(file: string, backup: string): Promise<void>
   await copySessionFile(file, backup);
 }
 
-/** Byte offset of the first user record that carries the aside mark. */
-export async function markOffset(file: string, mark: string = ASIDE_MARK): Promise<number | undefined> {
+/** Byte offset of the first user record that carries the aside mark (current or legacy, unless `mark` is given). */
+export async function markOffset(file: string, mark?: string): Promise<number | undefined> {
   let buf: Buffer;
   try {
     buf = await readFile(file);
@@ -122,7 +125,7 @@ export async function markOffset(file: string, mark: string = ASIDE_MARK): Promi
     let end = buf.indexOf(0x0a, start);
     if (end < 0) end = buf.length;
     const line = buf.subarray(start, end).toString("utf8");
-    if (line.includes('"type":"user"') && line.includes(mark)) return start;
+    if (line.includes('"type":"user"') && (mark ? line.includes(mark) : hasMark(line))) return start;
     start = end + 1;
     if (end === buf.length) break;
   }
@@ -130,7 +133,7 @@ export async function markOffset(file: string, mark: string = ASIDE_MARK): Promi
 }
 
 function keptAFocusedUser(head: string): boolean {
-  return head.split("\n").some((line) => line.includes('"type":"user"') && !line.includes(ASIDE_MARK) && !line.includes("tool_result"));
+  return head.split("\n").some((line) => line.includes('"type":"user"') && !hasMark(line) && !line.includes("tool_result"));
 }
 
 /**

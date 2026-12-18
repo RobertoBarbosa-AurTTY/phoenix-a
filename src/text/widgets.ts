@@ -41,10 +41,10 @@ export function usageRows(line: string, cols: number, t: Theme): Row[] | undefin
   const frac = pct / 100;
   const color = levelColor(frac, t);
   const rows: Row[] = [
-    { segs: spread([{ text: m[1]!, fg: t.white, bold: true }], [{ text: `${m[2]}% usado`, fg: color, bold: true }], cols) },
+    { segs: spread([{ text: m[1]!, fg: t.white, bold: true }], [{ text: `${m[2]}% used`, fg: color, bold: true }], cols) },
     { segs: bar(frac, cols, color, t.line) },
   ];
-  if (m[3]) rows.push({ segs: [{ text: m[3]!.replace(/^resets/i, "renova"), fg: t.dim }] });
+  if (m[3]) rows.push({ segs: [{ text: m[3]!, fg: t.dim }] });
   return rows;
 }
 
@@ -206,8 +206,8 @@ export function boxTableRows(lines: string[], cols: number, t: Theme, cell: (tex
 
 export const CALLOUTS: Record<string, { icon: string; label: string; color: (t: Theme) => string }> = {
   NOTE: { icon: "ℹ", label: "Note", color: (t) => t.blue },
-  TIP: { icon: "✦", label: "Dica", color: (t) => t.green },
-  IMPORTANT: { icon: "◆", label: "Importante", color: (t) => t.purple },
-  WARNING: { icon: "⚠", label: "Atenção", color: (t) => t.yellow },
-  CAUTION: { icon: "✗", label: "Cuidado", color: (t) => t.red },
+  TIP: { icon: "✦", label: "Tip", color: (t) => t.green },
+  IMPORTANT: { icon: "◆", label: "Important", color: (t) => t.purple },
+  WARNING: { icon: "⚠", label: "Warning", color: (t) => t.yellow },
+  CAUTION: { icon: "✗", label: "Caution", color: (t) => t.red },
 };

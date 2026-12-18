@@ -3,12 +3,12 @@
  * (or ⏎ on a selected chat row) runs it here.
  *
  *   tab:<i> tabclose:<i> newtab          header tabs
- *   conv:0                               sidebar "nova conversa"
+ *   conv:0                               sidebar "new conversation"
  *   tool:<id> group:<id> msg:<id>        chat rows (msg selects a message; ⏎ again or r replies)
  *   reply:<id> unreply                   quote a message, or clear the quote
  *   aside:toggle                         inside / outside the session context
  *   undo:<id>
- *   perm:s|S|n|e                         permission buttons
+ *   perm:y|Y|n|e                         permission buttons
  *   cedit:<what> ce:save|cancel          code editors
  *   logs:… src:<line>:<path>             logs panel, stack-trace links
  *   agent… ticket… flow…                 overlays and flow cards
@@ -37,7 +37,7 @@ function quoteMessage(ctl: Ctl, blockId: string): void {
   const { core, view } = ctl;
   const block = core.tab.blocks.find((b) => b.id === blockId);
   const reply = block && replyFromBlock(block);
-  if (!reply) return core.notice("essa mensagem não tem texto para responder");
+  if (!reply) return core.notice("that message has no text to reply to");
   view.setReplyTo((r) => ({ ...r, [core.tab.id]: reply }));
   view.setSelectedTool(`msg:${blockId}`);
   view.setFocus("input");
@@ -64,7 +64,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "mode":
       return ws.toggleMode();
     case "effort":
-      // economical → medium → high → economical, the same as /esforco.
+      // economical → medium → high → economical, the same as /effort.
       return ws.setEffort(EFFORTS[(EFFORTS.indexOf(state.effort) + 1) % EFFORTS.length]);
     case "palette":
       if (rest && overlay?.kind === "palette") {
@@ -118,8 +118,8 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return;
     case "perm":
       if (!tab.permission) return;
-      if (rest === "s") return sessions.answerPermission("allow");
-      if (rest === "S") return sessions.answerPermission("always");
+      if (rest === "y") return sessions.answerPermission("allow");
+      if (rest === "Y") return sessions.answerPermission("always");
       if (rest === "n") return sessions.answerPermission("deny");
       if (rest === "e") return code.startCodeEdit("perm");
       return;
@@ -128,8 +128,8 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "img": {
       // An image in an answer: open the file full size in a desktop viewer.
       const path = resolveImage(rest, [tab.cwd]);
-      if (!path) return notice(`não encontrei a imagem ${rest}`, "error");
-      if (!openImage(path)) return notice(`nenhum visualizador de imagens instalado · arquivo: ${path}`, "error");
+      if (!path) return notice(`image not found: ${rest}`, "error");
+      if (!openImage(path)) return notice(`no image viewer installed · file: ${path}`, "error");
       return;
     }
     case "copy": {
@@ -167,7 +167,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
         try {
           writeFileSync(overlay.path, overlay.ce.editor.value);
         } catch (err) {
-          return setOverlay({ ...overlay, error: `não consegui salvar: ${(err as Error).message}` });
+          return setOverlay({ ...overlay, error: `couldn't save: ${(err as Error).message}` });
         }
         return setOverlay({ ...overlay, ce: { ...overlay.ce, original: overlay.ce.editor.value }, error: undefined });
       }
@@ -221,9 +221,9 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return a ? files.editFile(a.path) : undefined;
     }
     case "agentnew":
-      return setOverlay({ kind: "prompt", purpose: "new-agent", title: "Nome do novo agente (ex.: Revisor)", editor: ed.emptyEditor });
+      return setOverlay({ kind: "prompt", purpose: "new-agent", title: "New agent name (e.g. Reviewer)", editor: ed.emptyEditor });
 
-    // ---- orchestration
+    // ---- flows
     case "flow": {
       const [verb, id] = [rest.slice(0, rest.indexOf(":")), rest.slice(rest.indexOf(":") + 1)];
       if (verb === "skip") return flows.skipFlow(tab.id, id);
@@ -235,7 +235,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       if (i !== overlay.index) return setOverlay({ ...overlay, index: i });
       const f = flows.flows[i];
       if (!f) return;
-      if (f.trigger === "sempre" || !f.steps.length) return files.editFile(f.path, "flows");
+      if (f.trigger === "always" || !f.steps.length) return files.editFile(f.path, "flows");
       setOverlay(null);
       return flows.runFlowNow(f);
     }
@@ -249,7 +249,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
       return f ? files.editFile(f.path, "flows") : undefined;
     }
     case "flownew":
-      return setOverlay({ kind: "prompt", purpose: "new-flow", title: "Nome da orquestração (ex.: Entrega)", editor: ed.emptyEditor });
+      return setOverlay({ kind: "prompt", purpose: "new-flow", title: "Flow name (e.g. Delivery)", editor: ed.emptyEditor });
 
     // ---- tickets
     case "tickets":
@@ -257,7 +257,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "ticketopen": {
       const x = tickets.allTickets.find((y) => y.id === Number(rest));
       if (!x) return;
-      const all = x.status !== "pendente";
+      const all = x.status !== "open";
       return setOverlay({ kind: "tickets", index: Math.max(0, ticketsShown(tickets, all).indexOf(x)), all });
     }
     case "ticketfilter":
@@ -276,7 +276,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "usage": {
       const model = tabModel(tab, state, agents.activeAgent?.model);
       if (isDeepseekModel(model)) return deepseekReport(ctl, model!);
-      if (tab.busy) return notice("espere a resposta terminar para ver o uso detalhado");
+      if (tab.busy) return notice("wait for the answer to finish to see the detailed usage");
       return sessions.send(tab, "/usage");
     }
   }
@@ -287,14 +287,14 @@ export function deepseekReport(ctl: Ctl, model: string): void {
   const { tab, dispatch, notice } = ctl.core;
   const { peak, until } = deepseekPeak();
   const r = deepseekRate(model);
-  const when = until.toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const when = until.toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" });
   void deepseekBalance().then((balance) => {
     if (balance !== undefined) dispatch({ type: "set-deepseek-balance", usd: balance });
     // One notice per line: notices are drawn as a single wrapped line.
     for (const line of [
-      `DeepSeek · saldo ${balance === undefined ? "indisponível" : `$${balance.toFixed(2)}`} · esta conversa ≈ ${usd(tab.costUsd ?? 0)}`,
-      `${peak ? "pico (preço cheio)" : "fora de pico (metade do preço)"} até ${when} · agora: entrada $${r.miss.toFixed(3)}/M (cache $${r.hit.toFixed(4)}/M) · saída $${r.out.toFixed(2)}/M`,
-      `pico: seg–sex ${deepseekPeakHoursLocal()} (fim de semana é sempre fora de pico)`,
+      `DeepSeek · balance ${balance === undefined ? "unavailable" : `$${balance.toFixed(2)}`} · this conversation ≈ ${usd(tab.costUsd ?? 0)}`,
+      `${peak ? "peak (full price)" : "off-peak (half price)"} until ${when} · now: input $${r.miss.toFixed(3)}/M (cache $${r.hit.toFixed(4)}/M) · output $${r.out.toFixed(2)}/M`,
+      `peak: Mon–Fri ${deepseekPeakHoursLocal()} (weekends are always off-peak)`,
     ])
       notice(line);
   });

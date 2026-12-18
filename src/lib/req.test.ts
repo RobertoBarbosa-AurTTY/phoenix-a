@@ -7,7 +7,7 @@ import { expandVars, formatReq, lastReq, parseReq, rememberReq, resolveUrl, send
 describe("parseReq", () => {
   test("GET by default, POST when there is a body", () => {
     expect(parseReq("localhost:3000/x")).toEqual({ method: "GET", url: "localhost:3000/x", headers: [], body: undefined });
-    expect(parseReq('/pedidos {"item": 1, "nome": "a b"}')).toMatchObject({ method: "POST", body: '{"item": 1, "nome": "a b"}' });
+    expect(parseReq('/orders {"item": 1, "name": "a b"}')).toMatchObject({ method: "POST", body: '{"item": 1, "name": "a b"}' });
   });
 
   test("method, headers with quotes, and a body that keeps its spaces and newlines", () => {
@@ -17,8 +17,8 @@ describe("parseReq", () => {
 
   test("errors", () => {
     expect(parseReq("")).toContain("use:");
-    expect(parseReq("POST")).toBe("falta a URL");
-    expect(parseReq("/x -H semdoispontos")).toContain("cabeçalho inválido");
+    expect(parseReq("POST")).toBe("missing URL");
+    expect(parseReq("/x -H nocolon")).toContain("invalid header");
   });
 });
 
@@ -33,14 +33,14 @@ describe("resolveUrl and memory per project", () => {
 
   test("bare localhost gets http://; other schemes are refused", () => {
     expect(String(resolveUrl("localhost:3000/a", "/p", file))).toBe("http://localhost:3000/a");
-    expect(resolveUrl("file:///etc/passwd", "/p", file)).toBe("só http:// e https://");
+    expect(resolveUrl("file:///etc/passwd", "/p", file)).toBe("only http:// and https://");
   });
 
   test("a /path needs a base first, then uses the project's last one", () => {
-    expect(resolveUrl("/a", "/p", file)).toContain("use a URL completa");
+    expect(resolveUrl("/a", "/p", file)).toContain("use the full URL");
     rememberReq("/p", "GET http://localhost:4000/x", new URL("http://localhost:4000/x"), file);
     expect(String(resolveUrl("/a?b=1", "/p", file))).toBe("http://localhost:4000/a?b=1");
-    expect(resolveUrl("/a", "/outro", file)).toContain("use a URL completa");
+    expect(resolveUrl("/a", "/other", file)).toContain("use the full URL");
     expect(lastReq("/p", file)).toBe("GET http://localhost:4000/x");
   });
 });
@@ -56,20 +56,20 @@ describe("sendReq + formatReq against a local server", () => {
           return Response.json({ method: req.method, auth: req.headers.get("authorization"), type: req.headers.get("content-type"), body: await req.text() }, { status: 201 });
         }
         if (u.pathname === "/big") return new Response("x\n".repeat(500), { headers: { "content-type": "text/plain" } });
-        return new Response("não achei", { status: 404 });
+        return new Response("not found", { status: 404 });
       },
     });
   });
   afterAll(() => server.stop(true));
 
   test("JSON body, header with a secret from the environment, pretty answer", async () => {
-    process.env.PHX_TEST_TOKEN = "segredo123";
+    process.env.PHX_TEST_TOKEN = "secret123";
     const spec = parseReq(`POST ${server.url}echo -H "Authorization: Bearer $PHX_TEST_TOKEN" {"a":1}`) as Exclude<ReturnType<typeof parseReq>, string>;
     const url = new URL(spec.url);
     const r = await sendReq(spec, url);
     expect(r.status).toBe(201);
     const echoed = JSON.parse(r.body);
-    expect(echoed).toMatchObject({ method: "POST", auth: "Bearer segredo123", type: "application/json", body: '{"a":1}' });
+    expect(echoed).toMatchObject({ method: "POST", auth: "Bearer secret123", type: "application/json", body: '{"a":1}' });
     const { markdown, context } = formatReq(spec, url, r);
     expect(markdown).toContain("✓ **POST /echo** → **201");
     expect(markdown).toContain("```json");
@@ -79,11 +79,11 @@ describe("sendReq + formatReq against a local server", () => {
   });
 
   test("errors are marked, long answers are cut", async () => {
-    const notFound = parseReq(`${server.url}nada`) as Exclude<ReturnType<typeof parseReq>, string>;
+    const notFound = parseReq(`${server.url}nothing`) as Exclude<ReturnType<typeof parseReq>, string>;
     const r = await sendReq(notFound, new URL(notFound.url));
-    expect(formatReq(notFound, new URL(notFound.url), r).markdown).toContain("✗ **GET /nada** → **404");
+    expect(formatReq(notFound, new URL(notFound.url), r).markdown).toContain("✗ **GET /nothing** → **404");
     const big = parseReq(`${server.url}big`) as Exclude<ReturnType<typeof parseReq>, string>;
     const rb = await sendReq(big, new URL(big.url));
-    expect(formatReq(big, new URL(big.url), rb).markdown).toContain("resposta cortada");
+    expect(formatReq(big, new URL(big.url), rb).markdown).toContain("response cut");
   });
 });

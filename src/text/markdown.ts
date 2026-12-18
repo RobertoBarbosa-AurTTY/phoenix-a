@@ -42,7 +42,7 @@ export function markdownRows(source: string, cols: number, t: Theme, opts: Markd
       while (i < lines.length && !lines[i]!.trimStart().startsWith(close)) code.push(lines[i++]!);
       i++;
       const lang = (fence[2] ?? "").toLowerCase();
-      if (["chart", "bar", "bars", "grafico", "gráfico"].includes(lang) || ["progress", "progresso"].includes(lang)) {
+      if (["chart", "bar", "bars"].includes(lang) || lang === "progress") {
         if (rows.length > 0 && rows[rows.length - 1]!.segs.length > 0) rows.push(blankRow());
         rows.push(...(lang.startsWith("prog") ? progressBlockRows(code, cols, t) : chartBlockRows(code, cols, t)));
         if (i < lines.length && lines[i]!.trim()) rows.push(blankRow());
@@ -178,9 +178,9 @@ export function markdownRows(source: string, cols: number, t: Theme, opts: Markd
  */
 function imageRows(alt: string, src: string, cols: number, t: Theme, roots: string[]): Row[] {
   const path = resolveImage(src, roots);
-  const label = alt.trim() || src.split("/").pop() || "imagem";
+  const label = alt.trim() || src.split("/").pop() || "image";
   if (!path) {
-    return [{ segs: [{ text: `${I.image} ${label}`, fg: t.text }, { text: `  (não encontrei ${src})`, fg: t.dim }] }];
+    return [{ segs: [{ text: `${I.image} ${label}`, fg: t.text }, { text: `  (not found: ${src})`, fg: t.dim }] }];
   }
   const rows: Row[] = [];
   const thumb = previewFor(path);
@@ -192,7 +192,7 @@ function imageRows(alt: string, src: string, cols: number, t: Theme, roots: stri
       { text: `${I.image} ${label}`, fg: t.text },
       ...(thumb ? [{ text: ` · ${thumb.width}×${thumb.height}`, fg: t.dim }] : []),
       { text: "   " },
-      { text: ` ${I.image} abrir `, fg: t.bg, bg: t.accent, bold: true, action: `img:${path}` },
+      { text: ` ${I.image} open `, fg: t.bg, bg: t.accent, bold: true, action: `img:${path}` },
     ],
   });
   return rows;
@@ -209,12 +209,12 @@ export function codeBlockRows(
 ): Row[] {
   const rows: Row[] = [];
   const label: Seg[] = [
-    { text: ` ${lang || "código"}`, fg: t.dim },
-    ...(extra.edited ? [{ text: "  · editado por você", fg: t.yellow }] : []),
+    { text: ` ${lang || "code"}`, fg: t.dim },
+    ...(extra.edited ? [{ text: "  · edited by you", fg: t.yellow }] : []),
   ];
   const button: Seg[] = [
-    ...(extra.edit ? [{ text: `${I.edit} editar`, fg: t.blue, action: extra.edit }, { text: "   " }] : []),
-    ...(action ? [{ text: copied ? `${I.check} copiado ` : `${I.copy} copiar `, fg: copied ? t.green : t.accent, action }] : []),
+    ...(extra.edit ? [{ text: `${I.edit} edit`, fg: t.blue, action: extra.edit }, { text: "   " }] : []),
+    ...(action ? [{ text: copied ? `${I.check} copied ` : `${I.copy} copy `, fg: copied ? t.green : t.accent, action }] : []),
   ];
   const gap = Math.max(1, cols - segsWidth(label) - segsWidth(button));
   rows.push({ segs: [...label, { text: " ".repeat(gap) }, ...button], bg: t.toolBg });
@@ -246,7 +246,7 @@ export function inline(text: string, t: Theme, base: Omit<Seg, "text"> = {}): Se
       segs.push(looksLikeImage(code) && !/\s/.test(code) ? { ...style, fg: t.yellow, underline: true, text: code, action: `img:${code}` } : { ...style, fg: t.yellow, text: code });
     } else if (tok.startsWith("![")) {
       const src = tok.slice(tok.indexOf("](") + 2, -1).split(/\s/)[0]!;
-      const alt = tok.slice(2, tok.indexOf("]")) || src.split("/").pop() || "imagem";
+      const alt = tok.slice(2, tok.indexOf("]")) || src.split("/").pop() || "image";
       segs.push({ ...style, fg: t.blue, underline: true, text: `${I.image} ${alt}`, action: `img:${src}` });
     } else if (tok.startsWith("[")) segs.push({ ...style, fg: t.blue, underline: true, text: tok.slice(1, tok.indexOf("]")) });
     else if (tok.startsWith("~~")) segs.push({ ...style, strike: true, text: tok.slice(2, -2) });

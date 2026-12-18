@@ -1,4 +1,4 @@
-// ctrl+r: the UI shows an "atualizando" overlay while this pulls the repo (ff-only), checks that
+// ctrl+r: the UI shows an "updating" overlay while this pulls the repo (ff-only), checks that
 // the new code still builds, and then re-execs phx. If the pull breaks the build, go back to the
 // previous commit.
 import { execFile, spawnSync } from "node:child_process";
@@ -31,21 +31,21 @@ export async function updateFromGitAsync(onStatus: (msg: string) => void): Promi
     const before = await runAsync("git", ["rev-parse", "HEAD"]);
     onStatus("git pull...");
     await runAsync("git", ["pull", "--ff-only"]);
-    if ((await runAsync("git", ["rev-parse", "HEAD"])) === before) return (finalMsg = "já estava na versão mais recente");
-    onStatus("validando build...");
+    if ((await runAsync("git", ["rev-parse", "HEAD"])) === before) return (finalMsg = "already on the latest version");
+    onStatus("validating build...");
     try {
       await runAsync("bun", ["build", MAIN, "--target=bun", "--external", "react-devtools-core", "--outfile=/dev/null"]);
-      return (finalMsg = "atualizado pelo git");
+      return (finalMsg = "updated from git");
     } catch (e) {
       try {
         await runAsync("git", ["reset", "--hard", before]);
       } catch {
         /* the restart below reports it */
       }
-      return (finalMsg = `atualização não compila (${errText(e)}); voltei para a versão anterior`);
+      return (finalMsg = `update does not build (${errText(e)}); went back to the previous version`);
     }
   } catch (e) {
-    return (finalMsg = `sem atualizar (${errText(e)}); reiniciando com o código atual`);
+    return (finalMsg = `not updated (${errText(e)}); restarting with the current code`);
   }
 }
 

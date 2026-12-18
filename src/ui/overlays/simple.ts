@@ -12,19 +12,19 @@ export function paletteRows(o: Extract<Overlay, { kind: "palette" }>, ctx: Overl
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },
     ...listRows(paletteFiltered, o.index, inner, t, Math.max(3, chatH - 8), "palette"),
   ];
-  if (!paletteFiltered.length) body.push({ segs: [{ text: "  nada encontrado", fg: t.dim }] });
-  return boxRows("comandos", body, chatOuterW, t, boxW);
+  if (!paletteFiltered.length) body.push({ segs: [{ text: "  nothing found", fg: t.dim }] });
+  return boxRows("commands", body, chatOuterW, t, boxW);
 }
 
 const PROMPT_TITLES: Record<Extract<Overlay, { kind: "prompt" }>["purpose"], string> = {
-  "new-tab": "nova aba",
-  secret: "segredo",
-  "new-agent": "novo agente",
-  "new-flow": "nova orquestração",
-  "new-ticket": "novo ticket",
-  "new-note": "nova nota",
+  "new-tab": "new tab",
+  secret: "secret",
+  "new-agent": "new agent",
+  "new-flow": "new flow",
+  "new-ticket": "new ticket",
+  "new-note": "new note",
   "ticket-result": "ticket",
-  model: "modelo",
+  model: "model",
   "deepseek-key": "DeepSeek",
   "sandbase-key": "SandBase",
 };
@@ -36,46 +36,46 @@ export function promptRows(o: Extract<Overlay, { kind: "prompt" }>, ctx: Overlay
     { segs: [{ text: o.title, fg: t.text }] },
     blankRow(),
     // A secret is typed blind: only dots are drawn.
-    ...inputRows({ editor: o.purpose === "secret" || o.purpose === "deepseek-key" || o.purpose === "sandbase-key" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirma"], ["esc", "cancela"]]), maxLines: 1 }, inner, t),
+    ...inputRows({ editor: o.purpose === "secret" || o.purpose === "deepseek-key" || o.purpose === "sandbase-key" ? { ...o.editor, value: "•".repeat(o.editor.value.length) } : o.editor, focused: true, hint: hint(t, [["⏎", "confirm"], ["esc", "cancel"]]), maxLines: 1 }, inner, t),
   ];
   if (o.error) body.push({ segs: [{ text: o.error, fg: t.red }] });
   return boxRows(PROMPT_TITLES[o.purpose], body, chatOuterW, t, boxW);
 }
 
 const HELP_KEYS: [string, string][] = [
-  ["⏎", "enviar"],
-  ["⇧⏎ / alt+⏎", "nova linha"],
-  ["esc / ^c", "cancelar resposta"],
-  ["tab", "focar entrada → painel → chat"],
-  ["⇧tab", "modo AGENTE / CHAT"],
-  ["↑ ↓", "histórico (entrada) · navegar (chat)"],
-  ["⏎ no chat", "abrir ferramenta · responder a mensagem"],
-  ["r no chat", "responder à mensagem selecionada"],
-  ["automático", "sessão grande abre outra, com resumo curto"],
-  ["canto direito", "contexto / à parte"],
-  ["pgup / pgdn", "rolar o chat"],
-  ["^n", "nova conversa"],
-  ["^d", "consumo de hoje e economia"],
-  ["^h", "histórico de hoje: hora e lugar de cada IA"],
-  ["/teste", "testes em watch: scoreboard ✓ ✗ e corrigir · sem task, o agente procura"],
-  ["alt+1…9", "trocar de aba"],
-  ["^k", "paleta de comandos"],
-  ["^g", "agentes (foco, analítico, tutor…)"],
-  ["^p", "notas: lista, nova e editar"],
-  ["/tickets", "demandas: finalizar, cancelar, reabrir"],
-  ["/orquestracao", "regras e fluxos para todo agente"],
-  ["^b", "mostrar/ocultar painel"],
-  ["^t", "trocar tema"],
-  ["^q", "sair"],
-  ["s S n e", "responder pedido de permissão"],
-  ["@arquivo", "citar arquivo · /comando · !shell"],
+  ["⏎", "send"],
+  ["⇧⏎ / alt+⏎", "new line"],
+  ["esc / ^c", "cancel answer"],
+  ["tab", "focus input → sidebar → chat"],
+  ["⇧tab", "AGENT / CHAT mode"],
+  ["↑ ↓", "history (input) · navigate (chat)"],
+  ["⏎ in chat", "open tool · reply to message"],
+  ["r in chat", "reply to the selected message"],
+  ["automatic", "a big session opens another, with a short summary"],
+  ["right corner", "context / aside"],
+  ["pgup / pgdn", "scroll the chat"],
+  ["^n", "new conversation"],
+  ["^d", "today's usage and savings"],
+  ["^h", "today's history: time and place of each AI"],
+  ["/test", "tests in watch: scoreboard ✓ ✗ and fix · no task, the agent looks"],
+  ["alt+1…9", "switch tab"],
+  ["^k", "command palette"],
+  ["^g", "agents (focus, analytical, tutor…)"],
+  ["^p", "notes: list, new and edit"],
+  ["/tickets", "tickets: done, cancel, reopen"],
+  ["/flows", "rules and flows for every agent"],
+  ["^b", "show/hide sidebar"],
+  ["^t", "switch theme"],
+  ["^q", "quit"],
+  ["y Y n e", "answer a permission request"],
+  ["@file", "mention file · /command · !shell"],
 ];
 
 export function restartRows(o: Extract<Overlay, { kind: "restart" }>, ctx: OverlayContext): Row[] {
   const { t, chatOuterW, spinner } = ctx;
   const { boxW } = boxWidths(ctx);
   const body: Row[] = [{ segs: [{ text: `${spinner} `, fg: t.accent }, { text: o.msg, fg: t.text }] }];
-  return boxRows("atualizando", body, chatOuterW, t, boxW);
+  return boxRows("updating", body, chatOuterW, t, boxW);
 }
 
 export function helpRows(ctx: OverlayContext): Row[] {
@@ -87,6 +87,6 @@ export function helpRows(ctx: OverlayContext): Row[] {
       { text: d, fg: t.text },
     ],
   }));
-  body.push(blankRow(), ...paragraph("Qualquer tecla fecha.", inner, t.dim));
-  return boxRows("ajuda", body, chatOuterW, t, boxW);
+  body.push(blankRow(), ...paragraph("Any key closes.", inner, t.dim));
+  return boxRows("help", body, chatOuterW, t, boxW);
 }

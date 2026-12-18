@@ -14,45 +14,45 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
   const { t, chatH, chatOuterW, projectTickets, pendingTickets, historyTickets, project } = ctx;
   const { boxW, inner } = boxWidths(ctx);
   const list = ticketsShown(ctx, all);
-  const finished = projectTickets.filter((x) => x.status === "finalizado").length;
-  const cancelled = projectTickets.filter((x) => x.status === "cancelado").length;
+  const finished = projectTickets.filter((x) => x.status === "done").length;
+  const cancelled = projectTickets.filter((x) => x.status === "cancelled").length;
   /** Resolution time of the project's delivered tickets. */
   const statsRow = (): Row => {
     const st = ticketStats(projectTickets);
-    if (!st.delivered) return { segs: [{ text: `${I.gauge} tempo de entrega: nenhum ticket finalizado ainda`, fg: t.dim }] };
+    if (!st.delivered) return { segs: [{ text: `${I.gauge} delivery time: no ticket done yet`, fg: t.dim }] };
     return {
       segs: [
-        { text: `${I.gauge} média `, fg: t.dim },
+        { text: `${I.gauge} average `, fg: t.dim },
         { text: formatDuration(st.average!), fg: t.green, bold: true },
-        { text: "  ·  mediana ", fg: t.dim },
+        { text: "  ·  median ", fg: t.dim },
         { text: formatDuration(st.median!), fg: t.green, bold: true },
-        { text: `  ·  ${finished} finalizado${finished === 1 ? "" : "s"}  ·  ${cancelled} cancelado${cancelled === 1 ? "" : "s"}  ·  ${pendingTickets.length} pendente${pendingTickets.length === 1 ? "" : "s"}`, fg: t.dim },
+        { text: `  ·  ${finished} done  ·  ${cancelled} cancelled  ·  ${pendingTickets.length} open`, fg: t.dim },
       ],
     };
   };
-  const color = (st: TicketStatus) => (st === "finalizado" ? t.green : st === "cancelado" ? t.dim : t.yellow);
+  const color = (st: TicketStatus) => (st === "done" ? t.green : st === "cancelled" ? t.dim : t.yellow);
   const sel = list[index];
   const detail: Row[] = [];
   if (sel) {
-    if (sel.scope) detail.push(...paragraph(`Escopo: ${sel.scope}`, inner, t.text));
-    if (sel.result) detail.push(...paragraph(`${sel.status === "cancelado" ? "Motivo" : "Solução"}: ${sel.result}`, inner, color(sel.status)));
+    if (sel.scope) detail.push(...paragraph(`Scope: ${sel.scope}`, inner, t.text));
+    if (sel.result) detail.push(...paragraph(`${sel.status === "cancelled" ? "Reason" : "Solution"}: ${sel.result}`, inner, color(sel.status)));
     const opened = parseWhen(sel.created);
     const when =
-      sel.status === "finalizado" && sel.delivered
-        ? `aberto ${shortWhen(sel.created)} · entregue ${shortWhen(sel.delivered)}${sel.minutes !== undefined ? ` (${formatDuration(sel.minutes)})` : ""}`
-        : sel.status === "pendente" && opened
-          ? `aberto ${shortWhen(sel.created)} · há ${formatDuration(Math.max(0, Math.round((Date.now() - opened.getTime()) / 60_000)))}`
-          : `aberto ${shortWhen(sel.created)} · ${sel.status} ${shortWhen(sel.updated)}`;
+      sel.status === "done" && sel.delivered
+        ? `opened ${shortWhen(sel.created)} · delivered ${shortWhen(sel.delivered)}${sel.minutes !== undefined ? ` (${formatDuration(sel.minutes)})` : ""}`
+        : sel.status === "open" && opened
+          ? `opened ${shortWhen(sel.created)} · ${formatDuration(Math.max(0, Math.round((Date.now() - opened.getTime()) / 60_000)))} ago`
+          : `opened ${shortWhen(sel.created)} · ${sel.status} ${shortWhen(sel.updated)}`;
     detail.push(...paragraph(`${when} · ${basename(sel.path)}`, inner, t.dim), blankRow());
     detail.push({
       segs: [
-        { text: ` ${I.done} finalizar `, fg: t.bg, bg: t.green, bold: true, action: "ticketset:finalizado" },
+        { text: ` ${I.done} done `, fg: t.bg, bg: t.green, bold: true, action: "ticketset:done" },
         { text: " " },
-        { text: ` ${I.close} cancelar `, fg: t.bg, bg: t.red, bold: true, action: "ticketset:cancelado" },
+        { text: ` ${I.close} cancel `, fg: t.bg, bg: t.red, bold: true, action: "ticketset:cancelled" },
         { text: " " },
-        { text: ` ${I.todo} pendente `, fg: t.bg, bg: t.yellow, bold: true, action: "ticketset:pendente" },
+        { text: ` ${I.todo} reopen `, fg: t.bg, bg: t.yellow, bold: true, action: "ticketset:open" },
         { text: " " },
-        { text: ` ${I.edit} nota `, fg: t.bg, bg: t.blue, bold: true, action: "ticketedit" },
+        { text: ` ${I.edit} note `, fg: t.bg, bg: t.blue, bold: true, action: "ticketedit" },
       ],
     });
   }
@@ -79,8 +79,8 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
   const body: Row[] = [
     {
       segs: [
-        { text: all ? "  pendentes " : " ● pendentes ", fg: all ? t.dim : t.white, bold: !all, action: "ticketfilter:0" },
-        { text: all ? " ● histórico " : "  histórico ", fg: all ? t.white : t.dim, bold: all, action: "ticketfilter:1" },
+        { text: all ? "  open " : " ● open ", fg: all ? t.dim : t.white, bold: !all, action: "ticketfilter:0" },
+        { text: all ? " ● history " : "  history ", fg: all ? t.white : t.dim, bold: all, action: "ticketfilter:1" },
         { text: `   ${project}`, fg: t.dim },
       ],
     },
@@ -91,13 +91,13 @@ export function ticketsRows(index: number, all: boolean, ctx: OverlayContext): R
   if (!list.length)
     body.push(
       ...paragraph(
-        all ? "Nenhum ticket finalizado ou cancelado neste projeto ainda." : "Nenhuma demanda pendente. O Claude abre um ticket quando você pede um trabalho.",
+        all ? "No done or cancelled tickets in this project yet." : "No open tickets. Claude opens a ticket when you ask for a piece of work.",
         inner,
         t.dim,
       ),
     );
   body.push(blankRow());
   body.push(...detail);
-  body.push({ segs: [{ text: "f finaliza · c cancela · p reabre · ⏎ nota · n novo · tab pendentes/histórico", fg: t.dim }] });
+  body.push({ segs: [{ text: "d done · c cancel · r reopen · ⏎ note · n new · tab open/history", fg: t.dim }] });
   return boxRows(`${I.ticket} tickets`, body, chatOuterW, t, boxW);
 }

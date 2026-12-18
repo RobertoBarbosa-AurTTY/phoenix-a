@@ -24,10 +24,10 @@ function clock(start = Date.parse("2026-12-13T10:00:00Z")) {
   return { now: () => new Date(t), tick: (ms = 60_000) => (t += ms), get t() { return t; } };
 }
 
-function machine(name: string, store: ReturnType<typeof memoryStore>, time: ReturnType<typeof clock>, neonUrl = "postgres://teste") {
+function machine(name: string, store: ReturnType<typeof memoryStore>, time: ReturnType<typeof clock>, neonUrl = "postgres://test") {
   const dir = mkdtempSync(join(tmpdir(), `phx-sync-${name}-`));
   temps.push(dir);
-  const roots = { agentes: join(dir, "agentes"), orquestracao: join(dir, "orquestracao"), tickets: join(dir, "tickets") };
+  const roots = { agents: join(dir, "agents"), flows: join(dir, "flows"), tickets: join(dir, "tickets") };
   for (const d of Object.values(roots)) mkdirSync(d, { recursive: true });
   const usageFile = join(dir, "usage.jsonl");
   const freeFile = join(dir, "free-quota.json");
@@ -78,11 +78,11 @@ function machine(name: string, store: ReturnType<typeof memoryStore>, time: Retu
 function setup() {
   const store = memoryStore();
   const time = clock();
-  return { store, time, a: machine("pessoal", store, time), b: machine("trabalho", store, time) };
+  return { store, time, a: machine("home", store, time), b: machine("work", store, time) };
 }
 
 const ticket = (id: number, title: string) =>
-  `---\nid: ${id}\nstatus: pendente\nprojeto: x\ncriado: 2026-12-13T08:00\natualizado: 2026-12-13T08:00\n---\n# ${title}\n\n**Escopo:** ${title}\n`;
+  `---\nid: ${id}\nstatus: open\nproject: x\ncreated: 2026-12-13T08:00\nupdated: 2026-12-13T08:00\n---\n# ${title}\n\n**Scope:** ${title}\n`;
 
 describe("settings", () => {
   test("a new machine adopts what is already in the database", async () => {
@@ -138,83 +138,83 @@ describe("settings", () => {
 describe("files", () => {
   test("a new agent reaches the other machine", async () => {
     const { a, b } = setup();
-    a.write("agentes", "tutor.md", "tutor v1");
+    a.write("agents", "tutor.md", "tutor v1");
     await a.sync();
     const r = await b.sync();
-    expect(r.pulled.agentes).toBe(1);
-    expect(b.read("agentes", "tutor.md")).toBe("tutor v1");
+    expect(r.pulled.agents).toBe(1);
+    expect(b.read("agents", "tutor.md")).toBe("tutor v1");
   });
 
   test("an edit on one side replaces the other's copy", async () => {
     const { a, b, time } = setup();
-    a.write("orquestracao", "entrega.md", "v1");
+    a.write("flows", "delivery.md", "v1");
     await a.sync();
     await b.sync();
     time.tick();
-    b.write("orquestracao", "entrega.md", "v2");
+    b.write("flows", "delivery.md", "v2");
     await b.sync();
     await a.sync();
-    expect(a.read("orquestracao", "entrega.md")).toBe("v2");
+    expect(a.read("flows", "delivery.md")).toBe("v2");
   });
 
   test("a deletion spreads and the file does not come back", async () => {
     const { a, b } = setup();
-    a.write("agentes", "foco.md", "foco");
+    a.write("agents", "focus.md", "focus");
     await a.sync();
     await b.sync();
-    a.remove("agentes", "foco.md");
+    a.remove("agents", "focus.md");
     await a.sync();
     await b.sync();
-    expect(b.has("agentes", "foco.md")).toBe(false);
+    expect(b.has("agents", "focus.md")).toBe(false);
     await b.sync();
     await a.sync();
-    expect(a.has("agentes", "foco.md")).toBe(false);
+    expect(a.has("agents", "focus.md")).toBe(false);
   });
 
   test("edited on one side, deleted on the other: the edit wins", async () => {
     const { a, b, time } = setup();
-    a.write("agentes", "foco.md", "v1");
+    a.write("agents", "focus.md", "v1");
     await a.sync();
     await b.sync();
     time.tick();
-    b.write("agentes", "foco.md", "v2");
-    a.remove("agentes", "foco.md");
+    b.write("agents", "focus.md", "v2");
+    a.remove("agents", "focus.md");
     await a.sync(); // tombstone first
     await b.sync(); // the edit puts it back
     await a.sync();
-    expect(a.read("agentes", "foco.md")).toBe("v2");
+    expect(a.read("agents", "focus.md")).toBe("v2");
   });
 
   test("deleted here after the other machine already sent an edit: the edit comes back", async () => {
     const { a, b, time } = setup();
-    a.write("agentes", "foco.md", "v1");
+    a.write("agents", "focus.md", "v1");
     await a.sync();
     await b.sync();
     time.tick();
-    b.write("agentes", "foco.md", "v2");
+    b.write("agents", "focus.md", "v2");
     await b.sync(); // the edit reaches the database first
-    a.remove("agentes", "foco.md");
+    a.remove("agents", "focus.md");
     await a.sync();
-    expect(a.read("agentes", "foco.md")).toBe("v2");
+    expect(a.read("agents", "focus.md")).toBe("v2");
   });
 
   test("an agent edited on both keeps the newer and saves the other as a conflict copy", async () => {
     const { a, b, time } = setup();
-    a.write("agentes", "tutor.md", "v1");
+    a.write("agents", "tutor.md", "v1");
     await a.sync();
     await b.sync();
     time.tick();
-    a.write("agentes", "tutor.md", "versão do pessoal");
+    a.write("agents", "tutor.md", "home version");
     await a.sync();
     time.tick();
-    b.write("agentes", "tutor.md", "versão do trabalho");
+    b.write("agents", "tutor.md", "work version");
     const r = await b.sync();
-    expect(r.conflicts).toEqual(["agentes/tutor (conflito pessoal).md"]);
-    expect(b.read("agentes", "tutor.md")).toBe("versão do trabalho");
-    expect(b.read("agentes", "tutor (conflito pessoal).md")).toBe("versão do pessoal");
+    expect(r.conflicts).toEqual(["agents/tutor (conflict home).md"]);
+    expect(b.read("agents", "tutor.md")).toBe("work version");
+    expect(b.read("agents", "tutor (conflict home).md")).toBe("home version");
     await a.sync();
-    expect(a.list("agentes")).toEqual(["tutor (conflito pessoal).md", "tutor.md"]);
-    expect(a.read("agentes", "tutor.md")).toBe("versão do trabalho");
+    expect(a.list("agents")).toEqual(["tutor (conflict home).md", "tutor.md"]);
+    expect(a.read("agents", "tutor.md")).toBe("work version");
   });
 
   test("a ticket edited on both: the newer wins with no copy (the copy would repeat the id)", async () => {
@@ -246,11 +246,11 @@ describe("files", () => {
 
   test("only .md files at the top of each folder sync", async () => {
     const { a, b } = setup();
-    a.write("agentes", "notas.txt", "x");
-    a.write("agentes", ".oculto.md", "x");
+    a.write("agents", "notes.txt", "x");
+    a.write("agents", ".hidden.md", "x");
     await a.sync();
     await b.sync();
-    expect(b.list("agentes")).toEqual([]);
+    expect(b.list("agents")).toEqual([]);
   });
 });
 
@@ -259,7 +259,7 @@ describe("tickets", () => {
     const { a, b, store } = setup();
     const t = openTicket("Corrigir login", "o login falha", "x", a.roots.tickets);
     await a.sync();
-    expect(store.tickets.get(t.uid)?.status).toBe("pendente");
+    expect(store.tickets.get(t.uid)?.status).toBe("open");
     const r = await b.sync();
     expect(r.pulled.tickets).toBe(1);
     const got = listTickets(undefined, b.roots.tickets);
@@ -267,19 +267,19 @@ describe("tickets", () => {
     expect(got[0]!.title).toBe("Corrigir login");
   });
 
-  test("finishing here marks it finalizado in the database and on the other machine", async () => {
+  test("finishing here marks it done in the database and on the other machine", async () => {
     const { a, b, store } = setup();
-    const t = openTicket("Entrega", "testes", "x", a.roots.tickets);
+    const t = openTicket("Delivery", "tests", "x", a.roots.tickets);
     await a.sync();
     await b.sync();
-    updateTicket(t.id, { status: "finalizado", result: "ok" }, a.roots.tickets);
+    updateTicket(t.id, { status: "done", result: "ok" }, a.roots.tickets);
     await a.sync();
     const row = store.tickets.get(t.uid)!;
-    expect(row.status).toBe("finalizado");
+    expect(row.status).toBe("done");
     expect(row.result).toBe("ok");
     await b.sync();
     const got = listTickets(undefined, b.roots.tickets);
-    expect(got[0]!.status).toBe("finalizado");
+    expect(got[0]!.status).toBe("done");
     expect(got[0]!.result).toBe("ok");
   });
 
@@ -315,7 +315,7 @@ describe("tickets", () => {
 describe("usage", () => {
   test("each answer is uploaded once and every machine sees all of them", async () => {
     const { a, b, store } = setup();
-    const row = { machine: "pessoal", project: "p", model: "free", provider: "free", tokens_in: 1, tokens_out: 2, cache_read: 0, cost_usd: 0, duration_ms: 500, ok: true };
+    const row = { machine: "home", project: "p", model: "free", provider: "free", tokens_in: 1, tokens_out: 2, cache_read: 0, cost_usd: 0, duration_ms: 500, ok: true };
     recordUsage(row, a.usageFile);
     recordUsage(row, a.usageFile);
     expect(a.engine.localChanged()).toBe(true);
@@ -323,9 +323,9 @@ describe("usage", () => {
     await a.sync();
     expect(store.usage.size).toBe(2);
     expect(a.engine.localChanged()).toBe(false);
-    recordUsage({ ...row, machine: "trabalho" }, b.usageFile);
+    recordUsage({ ...row, machine: "work" }, b.usageFile);
     const all = await b.engine.usage(new Date(0));
-    expect(all.map((r) => r.machine).sort()).toEqual(["pessoal", "pessoal", "trabalho"]);
+    expect(all.map((r) => r.machine).sort()).toEqual(["home", "home", "work"]);
   });
 });
 
@@ -343,9 +343,9 @@ describe("free quota", () => {
 });
 
 describe("secrets", () => {
-  const keyFile = (m: ReturnType<typeof machine>, name: string) => join(m.roots.agentes, "..", "config", name);
+  const keyFile = (m: ReturnType<typeof machine>, name: string) => join(m.roots.agents, "..", "config", name);
   const writeKey = (m: ReturnType<typeof machine>, name: string, text: string, time: ReturnType<typeof clock>) => {
-    mkdirSync(join(m.roots.agentes, "..", "config"), { recursive: true });
+    mkdirSync(join(m.roots.agents, "..", "config"), { recursive: true });
     writeFileSync(keyFile(m, name), text);
     utimesSync(keyFile(m, name), time.now(), time.now());
   };
@@ -354,14 +354,14 @@ describe("secrets", () => {
     const store = memoryStore();
     const time = clock();
     const a = machine("casa", store, time);
-    const b = machine("trabalho", store, time);
-    writeKey(a, "deepseek.key", "sk-segredo-a\n", time);
-    writeKey(a, "sandbase-b.key", "sk-segredo-b\n", time);
+    const b = machine("work", store, time);
+    writeKey(a, "deepseek.key", "sk-secret-a\n", time);
+    writeKey(a, "sandbase-b.key", "sk-secret-b\n", time);
     await a.sync();
-    expect([...store.secrets.values()].some((x) => x.cipher.includes("segredo"))).toBe(false);
+    expect([...store.secrets.values()].some((x) => x.cipher.includes("secret"))).toBe(false);
     const r = await b.sync();
     expect(r.secrets).toEqual({ pulled: 2, failed: [] });
-    expect(readFileSync(keyFile(b, "deepseek.key"), "utf8")).toBe("sk-segredo-a\n");
+    expect(readFileSync(keyFile(b, "deepseek.key"), "utf8")).toBe("sk-secret-a\n");
     expect(statSync(keyFile(b, "sandbase-b.key")).mode & 0o777).toBe(0o600);
   });
 
@@ -369,7 +369,7 @@ describe("secrets", () => {
     const store = memoryStore();
     const time = clock();
     const a = machine("casa", store, time);
-    const b = machine("trabalho", store, time);
+    const b = machine("work", store, time);
     writeKey(a, "sandbase.key", "sk-velha\n", time);
     await a.sync();
     await b.sync();
@@ -390,7 +390,7 @@ describe("secrets", () => {
     const time = clock();
     const a = machine("casa", store, time);
     const c = machine("outro", store, time, "postgres://outra-url");
-    writeKey(a, "deepseek.key", "sk-segredo\n", time);
+    writeKey(a, "deepseek.key", "sk-secret\n", time);
     await a.sync();
     const r = await c.sync();
     expect(r.secrets).toEqual({ pulled: 0, failed: ["deepseek.key"] });

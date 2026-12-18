@@ -21,14 +21,14 @@ export function headerRows(state: AppState, cols: number, t: Theme, frame: strin
     segs.push({ text: "   " });
   });
   segs.push({ text: ` ${I.plus} `, fg: t.green, action: "newtab" });
-  const right: Seg[] = [{ text: `${I.help} `, fg: t.blue, action: "help" }, { text: "F1 ajuda", fg: t.dim, action: "help" }, { text: " " }];
+  const right: Seg[] = [{ text: `${I.help} `, fg: t.blue, action: "help" }, { text: "F1 help", fg: t.dim, action: "help" }, { text: " " }];
   return [
     { segs: spread(segs, right, cols, t.bg), bg: t.bg },
     { segs: [{ text: "─".repeat(cols), fg: t.line }], bg: t.bg },
   ];
 }
 
-const EFFORT_LABEL: Record<string, string> = { low: "econômico", medium: "médio", high: "alto", xhigh: "muito alto", max: "máximo" };
+const EFFORT_LABEL: Record<string, string> = { low: "low", medium: "medium", high: "high", xhigh: "very high", max: "max" };
 
 export function statusRow(
   tab: Tab,
@@ -45,9 +45,9 @@ export function statusRow(
   const agent = tab.mode === "agent";
   const left: Seg[] = [
     { text: " " },
-    { text: agent ? "  AGENTE  " : "   CHAT   ", fg: t.bg, bg: agent ? t.accent : t.blue, bold: true, action: "mode" },
+    { text: agent ? "  AGENT   " : "   CHAT   ", fg: t.bg, bg: agent ? t.accent : t.blue, bold: true, action: "mode" },
     { text: " " },
-    { text: ` ${I.agent} ${app.agent ?? "padrão"} ▾ `, fg: t.bg, bg: app.agent ? t.purple : t.line, bold: true, action: "agents" },
+    { text: ` ${I.agent} ${app.agent ?? "default"} ▾ `, fg: t.bg, bg: app.agent ? t.purple : t.line, bold: true, action: "agents" },
     { text: "  " },
     { text: `${shortModel(tab.model ?? app.defaultModel)} ▾`, fg: t.text, action: "models" },
     { text: " · " },
@@ -68,7 +68,7 @@ export function statusRow(
       fg: hit >= 0.5 ? t.green : hit > 0 ? t.yellow : t.dim,
     });
   }
-  const saved: Seg = { text: `⇄ ≈${compactNumber(app.saved ?? 0)} poupados hoje`, fg: t.green };
+  const saved: Seg = { text: `⇄ ≈${compactNumber(app.saved ?? 0)} saved today`, fg: t.green };
   if (app.saved) left.push(sep, saved);
   if (tab.branch) left.push(sep, { text: `${I.branch} ${tab.branch}`, fg: t.purple });
   const usage: Seg[] = app.deepseek
@@ -84,13 +84,13 @@ export function statusRow(
       : [];
   const right: Seg[] = [
     ...sync,
-    { text: "^k comandos", fg: t.dim, action: "palette" },
+    { text: "^k commands", fg: t.dim, action: "palette" },
     { text: "  " },
-    { text: "^b painel", fg: t.dim, action: "sidebar" },
+    { text: "^b sidebar", fg: t.dim, action: "sidebar" },
     { text: "  " },
-    { text: "^t tema", fg: t.dim, action: "theme" },
+    { text: "^t theme", fg: t.dim, action: "theme" },
     { text: "  " },
-    { text: "^q sair", fg: t.dim, action: "quit" },
+    { text: "^q quit", fg: t.dim, action: "quit" },
     { text: " " },
   ];
   return { segs: spread(left, right, cols, bg), bg };
@@ -113,22 +113,22 @@ export function usd(v: number): string {
 function deepseekSegs(d: DeepseekView, cost: number, t: Theme): Seg[] {
   const balColor = d.balance === undefined ? t.dim : d.balance < 0.5 ? t.red : d.balance < 1 ? t.yellow : t.green;
   const soon = d.until.getTime() - Date.now() < 20 * 60 * 60_000;
-  const when = d.until.toLocaleString("pt-BR", soon ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const when = d.until.toLocaleString("en-US", soon ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
   return [
-    { text: `${I.gauge} saldo `, fg: t.dim, action: "usage" },
+    { text: `${I.gauge} balance `, fg: t.dim, action: "usage" },
     { text: d.balance === undefined ? "—" : `$${d.balance.toFixed(2)}`, fg: balColor, action: "usage" },
-    { text: " · conversa ", fg: t.dim, action: "usage" },
+    { text: " · conversation ", fg: t.dim, action: "usage" },
     { text: usd(cost), fg: t.text, action: "usage" },
     { text: " · ", fg: t.dim, action: "usage" },
     d.peak
-      ? { text: `pico 2× até ${when}`, fg: t.yellow, bold: true, action: "usage" }
-      : { text: `fora de pico até ${when}`, fg: t.green, action: "usage" },
+      ? { text: `peak 2× until ${when}`, fg: t.yellow, bold: true, action: "usage" }
+      : { text: `off-peak until ${when}`, fg: t.green, action: "usage" },
   ];
 }
 
 /** "plan: session ━━━ 33% · week ━━━ 54%"; dim when the numbers are over an hour old. */
 function limitSegs(l: PlanLimits | undefined, t: Theme): Seg[] {
-  if (!l || (l.session === undefined && l.week === undefined)) return [{ text: `${I.gauge} plano: —`, fg: t.dim, action: "usage" }];
+  if (!l || (l.session === undefined && l.week === undefined)) return [{ text: `${I.gauge} plan: —`, fg: t.dim, action: "usage" }];
   const stale = Date.now() - l.at > 60 * 60_000;
   const part = (label: string, v: number | undefined): Seg[] => {
     if (v === undefined) return [];
@@ -143,8 +143,8 @@ function limitSegs(l: PlanLimits | undefined, t: Theme): Seg[] {
     ];
   };
   const now = Date.now() / 1000;
-  const session = part("sessão", l.sessionResets && l.sessionResets < now ? 0 : l.session);
-  const week = part("semana", l.weekResets && l.weekResets < now ? 0 : l.week);
+  const session = part("session", l.sessionResets && l.sessionResets < now ? 0 : l.session);
+  const week = part("week", l.weekResets && l.weekResets < now ? 0 : l.week);
   return [{ text: `${I.gauge} `, fg: t.blue, action: "usage" }, ...session, ...(session.length && week.length ? [{ text: "  " }] : []), ...week];
 }
 
@@ -162,7 +162,7 @@ export function replyBar(reply: ReplyRef, cols: number, t: Theme): Row[] {
   const right: Seg[] = [{ text: ` ${I.close} `, fg: t.red, bg, action: "unreply" }];
   const left: Seg[] = [
     { text: ` ${I.reply} `, fg: t.bg, bg: t.accent, bold: true },
-    { text: ` respondendo ${reply.author}`, fg: t.text, bg },
+    { text: ` replying to ${reply.author}`, fg: t.text, bg },
   ];
   const gap = cols - segsWidth(left) - segsWidth(right);
   const head = gap >= 1 ? [...left, { text: " ".repeat(gap), bg }, ...right] : fit([...left, ...right], cols, bg);
@@ -191,10 +191,10 @@ export interface InputView {
   border?: string;
 }
 
-/** The right-corner switch: "contexto" keeps the message, "à parte" is a side question. */
+/** The right-corner switch: "context" keeps the message, "aside" is a side question. */
 export function contextCorner(aside: boolean, t: Theme): Seg[] {
-  if (aside) return [{ text: " à parte ", fg: t.bg, bg: t.yellow, bold: true, action: "aside:toggle" }];
-  return [{ text: " contexto ", fg: t.text, action: "aside:toggle" }];
+  if (aside) return [{ text: " aside ", fg: t.bg, bg: t.yellow, bold: true, action: "aside:toggle" }];
+  return [{ text: " context ", fg: t.text, action: "aside:toggle" }];
 }
 
 /** The rounded input box: border, text with cursor, hint line. */

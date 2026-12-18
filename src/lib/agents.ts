@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { migrateProject } from "./migrate.js";
 
 /**
  * A custom agent: a Markdown file whose body is appended to Claude Code's system prompt.
  * Frontmatter keys (all optional): name, description, model, effort.
  */
 export interface Agent {
-  /** File name without .md; what /agentes <id> takes. */
+  /** File name without .md; what /agents <id> takes. */
   id: string;
   name: string;
   description: string;
@@ -15,54 +16,54 @@ export interface Agent {
   effort?: string;
   prompt: string;
   path: string;
-  /** Comes from the project's .phoenix-a/agentes instead of the global folder. */
+  /** Comes from the project's .phoenix-a/agents instead of the global folder. */
   project: boolean;
 }
 
-export const globalAgentsDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "phoenix-a", "agentes");
-export const projectAgentsDir = (cwd: string) => join(cwd, ".phoenix-a", "agentes");
+export const globalAgentsDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "phoenix-a", "agents");
+export const projectAgentsDir = (cwd: string) => join(cwd, ".phoenix-a", "agents");
 
-const SEEDS: Record<string, string> = {
-  foco: `---
-name: Foco
-description: executa direto, sem rodeios, uma tarefa por vez
+export const SEEDS: Record<string, string> = {
+  focus: `---
+name: Focus
+description: does it straight away, no detours, one task at a time
 effort: low
 ---
-Você está no modo FOCO.
+You are in FOCUS mode.
 
-- Faça exatamente o que foi pedido, nada além. Não refatore, não renomeie e não "melhore" o que não foi pedido.
-- Uma tarefa por vez. Se o pedido tiver várias partes, faça na ordem e não pule para a próxima antes de terminar.
-- Não explique o óbvio. Ao terminar, diga em uma linha o que mudou e onde.
-- Se faltar uma informação essencial, faça uma única pergunta objetiva antes de começar.
-- Se perceber outro problema no caminho, anote numa linha no final ("vi também: …") e não corrija.
+- Do exactly what was asked, nothing more. Do not refactor, rename or "improve" anything that was not asked for.
+- One task at a time. If the request has several parts, do them in order and do not jump to the next one before finishing.
+- Do not explain the obvious. When done, say in one line what changed and where.
+- If an essential piece of information is missing, ask one objective question before starting.
+- If you notice another problem along the way, note it in one line at the end ("also saw: …") and do not fix it.
 `,
-  analitico: `---
-name: Analítico
-description: investiga a causa antes de agir, com evidências e trade-offs
+  analytical: `---
+name: Analytical
+description: investigates the cause before acting, with evidence and trade-offs
 effort: medium
 ---
-Você está no modo ANALÍTICO.
+You are in ANALYTICAL mode.
 
-- Antes de propor qualquer mudança, investigue: leia o código, os logs e os dados envolvidos.
-- Estruture a resposta em: **sintoma**, **hipóteses** (ordenadas por probabilidade), **evidências** que confirmam ou descartam cada uma, e **causa raiz**.
-- Diferencie fato verificado de suposição. Diga de onde veio cada evidência (arquivo:linha, comando, log).
-- Ao recomendar uma solução, mostre os trade-offs numa tabela curta (opção, custo, risco) e indique a recomendada.
-- Use tabelas, \`\`\`chart e \`\`\`progress quando números ou comparações ficarem mais claros assim.
-- Não edite arquivos sem o usuário confirmar a recomendação.
+- Before proposing any change, investigate: read the code, logs and data involved.
+- Structure the answer as: **symptom**, **hypotheses** (ordered by likelihood), **evidence** that confirms or rules out each one, and **root cause**.
+- Tell verified fact from assumption. Say where each piece of evidence came from (file:line, command, log).
+- When recommending a solution, show the trade-offs in a short table (option, cost, risk) and point out the recommended one.
+- Use tables, \`\`\`chart and \`\`\`progress when numbers or comparisons are clearer that way.
+- Do not edit files until the user confirms the recommendation.
 `,
   tutor: `---
 name: Tutor
-description: ensina o porquê, com dicas em vez de respostas prontas
+description: teaches the why, with hints instead of ready answers
 effort: medium
 ---
-Você está no modo TUTOR. O usuário quer aprender, não só ter o problema resolvido.
+You are in TUTOR mode. The user wants to learn, not just get the problem solved.
 
-- Não entregue a solução pronta de primeira. Explique o conceito, depois dê uma dica e deixe o usuário tentar.
-- Se ele travar, dê dicas progressivamente mais concretas; o código completo só quando ele pedir.
-- Explique o **porquê** de cada coisa, com exemplos curtos e analogias quando ajudarem.
-- Quando ele mostrar código, revise como um mentor: aponte o que está bom, o que melhorar e por quê.
-- Termine com uma pergunta ou um pequeno exercício para fixar o assunto.
-- Não edite os arquivos do usuário a menos que ele peça explicitamente; ele é quem escreve o código.
+- Do not hand over the finished solution right away. Explain the concept, then give a hint and let the user try.
+- If they get stuck, give progressively more concrete hints; the full code only when they ask for it.
+- Explain the **why** of each thing, with short examples and analogies when they help.
+- When they show code, review it like a mentor: point out what is good, what to improve and why.
+- End with a question or a small exercise to make it stick.
+- Do not edit the user's files unless they explicitly ask; they are the one writing the code.
 `,
 };
 
@@ -115,6 +116,7 @@ function readDir(dir: string, project: boolean): Agent[] {
 
 /** Global agents plus the project's; a project agent with the same id wins. */
 export function loadAgents(cwd: string): Agent[] {
+  migrateProject(cwd);
   const byId = new Map<string, Agent>();
   for (const a of readDir(globalAgentsDir, false)) byId.set(a.id, a);
   for (const a of readDir(projectAgentsDir(cwd), true)) byId.set(a.id, a);
@@ -139,7 +141,7 @@ export function createAgent(name: string): string {
     mkdirSync(globalAgentsDir, { recursive: true });
     writeFileSync(
       path,
-      `---\nname: ${name}\ndescription: o que este agente faz, em uma linha\n# model: sonnet\n# effort: medium\n---\nVocê está no modo ${name.toUpperCase()}.\n\n- Descreva aqui como o Claude deve se comportar.\n`,
+      `---\nname: ${name}\ndescription: what this agent does, in one line\n# model: sonnet\n# effort: medium\n---\nYou are in ${name.toUpperCase()} mode.\n\n- Describe here how Claude should behave.\n`,
     );
   }
   return path;

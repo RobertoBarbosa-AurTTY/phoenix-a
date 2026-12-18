@@ -35,7 +35,7 @@ export function useMouse(ctl: Ctl, screen: Screen, emitter: EventEmitter | undef
       selAnchor.current = undefined;
       const rows = screen.layout.rows;
       const text = selection ? selectionText(selection, (row) => rows[row] && screen.chatRowSegs(rows[row]!)) : "";
-      if (text) copyToClipboard(text).then(() => core.notice(`${I.copy} copiado: ${text.split("\n").length} linha(s)`));
+      if (text) copyToClipboard(text).then(() => core.notice(`${I.copy} copied: ${text.split("\n").length} line(s)`));
       return;
     }
     if (e.kind === "press" && e.button === 0) {

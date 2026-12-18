@@ -195,8 +195,8 @@ async function balanceFor(key: string): Promise<number | "invalid" | "offline"> 
  */
 export async function checkDeepseekKey(key: string): Promise<string | undefined> {
   const k = key.trim();
-  if (!k.startsWith("sk-")) return "isso não é uma chave de API: ela começa com sk- (platform.deepseek.com/api_keys)";
-  return (await balanceFor(k)) === "invalid" ? "o DeepSeek recusou essa chave: confira ou crie outra em platform.deepseek.com/api_keys" : undefined;
+  if (!k.startsWith("sk-")) return "that is not an API key: it starts with sk- (platform.deepseek.com/api_keys)";
+  return (await balanceFor(k)) === "invalid" ? "DeepSeek refused that key: check it or create another at platform.deepseek.com/api_keys" : undefined;
 }
 
 /** Price per 1M tokens of `model` at `at`, off-peak discount applied. */
@@ -206,8 +206,8 @@ export function deepseekRate(model: string, at = new Date()): { hit: number; mis
   return { hit: p.hit * f, miss: p.miss * f, out: p.out * f };
 }
 
-/** The peak windows in this computer's time zone, e.g. "22:00–01:00 e 03:00–07:00". */
+/** The peak windows in this computer's time zone, e.g. "22:00–01:00 and 03:00–07:00". */
 export function deepseekPeakHoursLocal(): string {
-  const local = (h: number) => new Date(Date.UTC(2026, 0, 6, h)).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  return PEAK_UTC.map(([a, b]) => `${local(a)}–${local(b)}`).join(" e ");
+  const local = (h: number) => new Date(Date.UTC(2026, 0, 6, h)).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return PEAK_UTC.map(([a, b]) => `${local(a)}–${local(b)}`).join(" and ");
 }

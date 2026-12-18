@@ -1,6 +1,6 @@
 /**
- * The models the picker (/modelo) offers. Each tab keeps its own choice; any other name
- * still works by typing it ("outro…" in the picker, or /modelo <nome>).
+ * The models the picker (/model) offers. Each tab keeps its own choice; any other name
+ * still works by typing it ("other…" in the picker, or /model <name>).
  */
 import { accessSync, constants } from "node:fs";
 import { delimiter, join } from "node:path";
@@ -8,7 +8,7 @@ import { deepseekKey } from "./deepseek.js";
 import { sandbaseKey } from "./sandbase.js";
 
 export interface ModelChoice {
-  /** What /modelo receives. */
+  /** What /model receives. */
   id: string;
   label: string;
   /** Group header shown above the first model of each backend. */
@@ -20,17 +20,17 @@ export interface ModelChoice {
  * The orchestrator: Claude with the routing rule and the deepseek MCP, which hands work to DeepSeek.
  * Sonnet by default; Opus is chosen per tab when a task needs it, because it spends far more of the plan.
  */
-export const ORCHESTRATOR = "orquestrador";
-export const ORCHESTRATOR_OPUS = "orquestrador-opus";
+export const ORCHESTRATOR = "orchestrator";
+export const ORCHESTRATOR_OPUS = "orchestrator-opus";
 export const isOrchestrator = (model: string | undefined) => model === ORCHESTRATOR || model === ORCHESTRATOR_OPUS;
 
 /**
  * Only the orchestrator is offered (Sonnet or Opus); sonnet, opus, haiku, deepclaude-pro/flash and free still work typed
- * (/modelo <nome>, /deepclaude pro|flash).
+ * (/model <name>, /deepclaude pro|flash).
  */
 export const MODEL_CHOICES: ModelChoice[] = [
-  { id: ORCHESTRATOR, label: "DeepClaude", group: "Claude", detail: "orquestrador: Claude Sonnet decide, DeepSeek executa (MCP deepseek)" },
-  { id: ORCHESTRATOR_OPUS, label: "DeepClaude Opus", group: "Claude", detail: "o mesmo com Opus: para arquitetura e tarefas difíceis · gasta mais do plano" },
+  { id: ORCHESTRATOR, label: "DeepClaude", group: "Claude", detail: "orchestrator: Claude Sonnet decides, DeepSeek executes (deepseek MCP)" },
+  { id: ORCHESTRATOR_OPUS, label: "DeepClaude Opus", group: "Claude", detail: "the same with Opus: for architecture and hard tasks · uses more of the plan" },
 ];
 
 /** What `claude --model` receives for a Claude-backed tab. */
@@ -53,12 +53,12 @@ export function inPath(cmd: string): boolean {
 export function unavailable(group: ModelChoice["group"]): string | undefined {
   switch (group) {
     case "Claude":
-      return inPath("claude") ? undefined : "claude não instalado";
+      return inPath("claude") ? undefined : "claude not installed";
     case "DeepSeek":
-      if (!inPath("claude")) return "precisa do claude instalado";
-      return deepseekKey() ? undefined : "sem chave: ⏎ pede a chave";
+      if (!inPath("claude")) return "needs claude installed";
+      return deepseekKey() ? undefined : "no key: ⏎ asks for it";
     case "Free":
-      if (!inPath("claude")) return "precisa do claude instalado";
-      return sandbaseKey() ? undefined : "sem chave: ⏎ pede a chave";
+      if (!inPath("claude")) return "needs claude installed";
+      return sandbaseKey() ? undefined : "no key: ⏎ asks for it";
   }
 }

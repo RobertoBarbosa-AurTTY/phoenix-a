@@ -10,40 +10,40 @@ const project = process.env.CTUI_PROJECT ?? "";
 
 const TOOLS = [
   {
-    name: "ticket_abrir",
+    name: "ticket_open",
     description:
-      "Abre um ticket de demanda (status pendente) quando o usuário pede um trabalho concreto. " +
-      "Uma vez por demanda; antes, veja em ticket_listar se já existe um pendente para ela.",
+      "Opens a demand ticket (status open) when the user asks for a concrete piece of work. " +
+      "Once per demand; first check ticket_list for an open one that already covers it.",
     inputSchema: {
       type: "object",
       properties: {
-        titulo: { type: "string", description: "título curto da demanda" },
-        escopo: { type: "string", description: "o que precisa ser feito, em uma ou duas frases" },
+        title: { type: "string", description: "short title of the demand" },
+        scope: { type: "string", description: "what needs to be done, in one or two sentences" },
       },
-      required: ["titulo", "escopo"],
+      required: ["title", "scope"],
     },
   },
   {
     name: "ticket_status",
     description:
-      "Muda o status de um ticket: 'finalizado' com a solução em uma frase, 'cancelado' com o motivo, " +
-      "ou 'pendente' para reabrir.",
+      "Changes a ticket's status: 'done' with the solution in one sentence, 'cancelled' with the reason, " +
+      "or 'open' to reopen it.",
     inputSchema: {
       type: "object",
       properties: {
-        id: { type: "number", description: "número do ticket" },
+        id: { type: "number", description: "ticket number" },
         status: { type: "string", enum: STATUSES },
-        resultado: { type: "string", description: "solução (finalizado) ou motivo (cancelado), uma frase" },
+        result: { type: "string", description: "solution (done) or reason (cancelled), one sentence" },
       },
       required: ["id", "status"],
     },
   },
   {
-    name: "ticket_listar",
-    description: "Lista os tickets do projeto atual (por padrão só os pendentes; 'historico' traz finalizados e cancelados).",
+    name: "ticket_list",
+    description: "Lists the current project's tickets (only open ones by default; 'history' brings done and cancelled ones).",
     inputSchema: {
       type: "object",
-      properties: { status: { type: "string", enum: [...STATUSES, "history", "todos"] } },
+      properties: { status: { type: "string", enum: [...STATUSES, "history", "all"] } },
     },
   },
 ];
@@ -53,29 +53,29 @@ const line = (t: Ticket) => `#${t.id} [${t.status}] ${t.title}${t.scope ? ` — 
 /** Local note first, then the database; offline, the next sync uploads it. */
 async function call(name: string, args: Record<string, unknown>): Promise<string> {
   switch (name) {
-    case "ticket_abrir": {
-      const title = String(args.titulo ?? "").trim();
-      if (!title) throw new Error("titulo é obrigatório");
-      const t = openTicket(title, String(args.escopo ?? ""), project);
+    case "ticket_open": {
+      const title = String(args.title ?? "").trim();
+      if (!title) throw new Error("title is required");
+      const t = openTicket(title, String(args.scope ?? ""), project);
       await pushTicketNow(t).catch(() => {});
-      return `ticket #${t.id} aberto: ${t.title}`;
+      return `ticket #${t.id} opened: ${t.title}`;
     }
     case "ticket_status": {
       const status = String(args.status) as TicketStatus;
-      if (!STATUSES.includes(status)) throw new Error(`status deve ser ${STATUSES.join(", ")}`);
-      const result = typeof args.resultado === "string" ? args.resultado : undefined;
+      if (!STATUSES.includes(status)) throw new Error(`status must be ${STATUSES.join(", ")}`);
+      const result = typeof args.result === "string" ? args.result : undefined;
       const t = updateTicket(Number(args.id), { status, result });
-      if (!t) throw new Error(`ticket #${args.id} não existe`);
+      if (!t) throw new Error(`ticket #${args.id} does not exist`);
       await pushTicketNow(t).catch(() => {});
-      return `ticket #${t.id} → ${t.status}${t.minutes !== undefined ? ` em ${formatDuration(t.minutes)}` : ""}`;
+      return `ticket #${t.id} → ${t.status}${t.minutes !== undefined ? ` in ${formatDuration(t.minutes)}` : ""}`;
     }
-    case "ticket_listar": {
-      const want = String(args.status ?? "pendente");
-      const list = listTickets(project).filter((t) => (want === "todos" ? true : want === "history" ? t.status !== "pendente" : t.status === want));
-      return list.length ? list.map(line).join("\n") : `nenhum ticket ${want === "todos" ? "" : want + " "}em ${project || ticketsDir()}`;
+    case "ticket_list": {
+      const want = String(args.status ?? "open");
+      const list = listTickets(project).filter((t) => (want === "all" ? true : want === "history" ? t.status !== "open" : t.status === want));
+      return list.length ? list.map(line).join("\n") : `no ${want === "all" ? "" : want + " "}tickets in ${project || ticketsDir()}`;
     }
   }
-  throw new Error(`ferramenta desconhecida: ${name}`);
+  throw new Error(`unknown tool: ${name}`);
 }
 
 const send = (msg: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
@@ -110,6 +110,6 @@ readline.createInterface({ input: process.stdin }).on("line", async (raw) => {
         return send({ id, result: { content: [{ type: "text", text: (err as Error).message }], isError: true } });
       }
     default:
-      return send({ id, error: { code: -32601, message: `método não suportado: ${method}` } });
+      return send({ id, error: { code: -32601, message: `method not supported: ${method}` } });
   }
 });

@@ -19,10 +19,10 @@ export function dashboardRows(p: Dashboard, ctx: OverlayContext): Row[] {
     {
       segs: [
         { text: cell("", cols[0], false), fg: t.dim },
-        { text: cell("pedidos", cols[1]), fg: t.dim },
+        { text: cell("requests", cols[1]), fg: t.dim },
         { text: cell("tokens", cols[2]), fg: t.dim },
-        { text: cell("pago", cols[3]), fg: t.dim },
-        { text: cell("se fosse API", cols[4]), fg: t.dim },
+        { text: cell("paid", cols[3]), fg: t.dim },
+        { text: cell("if it were API", cols[4]), fg: t.dim },
       ],
     },
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },
@@ -33,7 +33,7 @@ export function dashboardRows(p: Dashboard, ctx: OverlayContext): Row[] {
         { text: cell(l.label, cols[0], false), fg: t.text },
         { text: cell(String(l.calls), cols[1]), fg: t.white },
         { text: cell(compact(l.tokens), cols[2]), fg: t.white },
-        { text: cell(l.paid === null ? "plano" : money(l.paid), cols[3]), fg: l.paid ? t.yellow : t.dim },
+        { text: cell(l.paid === null ? "plan" : money(l.paid), cols[3]), fg: l.paid ? t.yellow : t.dim },
         { text: cell(money(l.claudeEquiv), cols[4]), fg: t.dim },
       ],
     });
@@ -43,7 +43,7 @@ export function dashboardRows(p: Dashboard, ctx: OverlayContext): Row[] {
       const fill = Math.min(barW, Math.round(pct * barW));
       body.push({
         segs: [
-          { text: "  cota ", fg: t.dim },
+          { text: " quota ", fg: t.dim },
           { text: "█".repeat(fill), fg: pct >= 0.8 ? t.red : pct >= 0.6 ? t.yellow : t.green },
           { text: "░".repeat(barW - fill), fg: t.line },
           { text: ` ${l.quota.used}/${l.quota.limit}`, fg: t.text },
@@ -52,54 +52,53 @@ export function dashboardRows(p: Dashboard, ctx: OverlayContext): Row[] {
     }
   }
   // Delegation as a table like the one above: one row per period, one column per number.
-  const dcols = [12, 8, 10, 10, 8, 10, 9, 12] as const;
-  const dhead = ["", "patches", "aplicados", "descart.", "acerto", "teste ok", "custo", "por aplic."];
-  const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "s"}`;
+  const dcols = [12, 8, 10, 11, 10, 10, 9, 12] as const;
+  const dhead = ["", "patches", "applied", "discarded", "hit rate", "tests ok", "cost", "per apply"];
   body.push(
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },
-    { segs: [{ text: "Delegação de código", fg: t.text }, { text: "  (patches do DeepSeek)", fg: t.dim }] },
+    { segs: [{ text: "Code delegation", fg: t.text }, { text: "  (DeepSeek patches)", fg: t.dim }] },
     { segs: dhead.map((h, i) => ({ text: cell(h, dcols[i], i > 0), fg: t.dim })) },
   );
-  for (const [rotulo, d] of [["  hoje", p.delegacoes.hoje], ["  30 dias", p.delegacoes.dias30]] as const) {
+  for (const [label, d] of [["  today", p.delegations.today], ["  30 days", p.delegations.last30Days]] as const) {
     if (!d.total) {
-      body.push({ segs: [{ text: cell(rotulo, dcols[0], false), fg: t.dim }, { text: "nenhuma delegação", fg: t.dim }] });
+      body.push({ segs: [{ text: cell(label, dcols[0], false), fg: t.dim }, { text: "no delegations", fg: t.dim }] });
       continue;
     }
     body.push({
       segs: [
-        { text: cell(rotulo, dcols[0], false), fg: t.text },
+        { text: cell(label, dcols[0], false), fg: t.text },
         { text: cell(String(d.patches), dcols[1]), fg: t.white },
-        { text: cell(String(d.aplicadas), dcols[2]), fg: d.aplicadas ? t.green : t.white },
-        { text: cell(String(d.descartadas), dcols[3]), fg: d.descartadas ? t.red : t.white },
-        { text: cell(pct(d.acerto), dcols[4]), fg: d.acerto === null ? t.dim : d.acerto >= 0.7 ? t.green : d.acerto >= 0.4 ? t.yellow : t.red },
-        { text: cell(`${d.testeVerde}/${d.patches}`, dcols[5]), fg: d.testeVerde === d.patches ? t.green : t.yellow },
-        { text: cell(money(d.custo), dcols[6]), fg: t.yellow },
-        { text: cell(d.custoPorAplicada === null ? "–" : money(d.custoPorAplicada), dcols[7]), fg: t.dim },
+        { text: cell(String(d.applied), dcols[2]), fg: d.applied ? t.green : t.white },
+        { text: cell(String(d.discarded), dcols[3]), fg: d.discarded ? t.red : t.white },
+        { text: cell(pct(d.hitRate), dcols[4]), fg: d.hitRate === null ? t.dim : d.hitRate >= 0.7 ? t.green : d.hitRate >= 0.4 ? t.yellow : t.red },
+        { text: cell(`${d.testPassed}/${d.patches}`, dcols[5]), fg: d.testPassed === d.patches ? t.green : t.yellow },
+        { text: cell(money(d.cost), dcols[6]), fg: t.yellow },
+        { text: cell(d.costPerApplied === null ? "–" : money(d.costPerApplied), dcols[7]), fg: t.dim },
       ],
     });
-    const semProva = d.aplicadas - d.aplicadasComProva;
-    const avisos = [d.pendentes ? `${d.pendentes} esperando` : "", semProva ? `${plural(semProva, "aplicado")} sem prova` : "", d.vazias ? `${d.vazias} sem mudança` : "", d.falhas ? `${d.falhas} não terminou` : ""].filter(Boolean);
-    if (avisos.length) body.push({ segs: [{ text: " ".repeat(dcols[0]) + "⚠ " + avisos.join(" · "), fg: t.yellow }] });
+    const unproven = d.applied - d.appliedWithProof;
+    const warnings = [d.pending ? `${d.pending} waiting` : "", unproven ? `${unproven} applied without proof` : "", d.empty ? `${d.empty} with no change` : "", d.failed ? `${d.failed} didn't finish` : ""].filter(Boolean);
+    if (warnings.length) body.push({ segs: [{ text: " ".repeat(dcols[0]) + "⚠ " + warnings.join(" · "), fg: t.yellow }] });
   }
-  for (const n of p.delegacoes.dias30.porNivel) {
+  for (const n of p.delegations.last30Days.byLevel) {
     body.push({
       segs: [
-        { text: cell(`  ${n.nivel} 30d`, dcols[0], false), fg: t.dim },
+        { text: cell(`  ${n.level} 30d`, dcols[0], false), fg: t.dim },
         { text: cell(String(n.patches), dcols[1]), fg: t.dim },
-        { text: cell(String(n.aplicadas), dcols[2]), fg: t.dim },
+        { text: cell(String(n.applied), dcols[2]), fg: t.dim },
         { text: " ".repeat(dcols[3] + dcols[4] + dcols[5]) },
-        { text: cell(money(n.custo), dcols[6]), fg: t.dim },
+        { text: cell(money(n.cost), dcols[6]), fg: t.dim },
       ],
     });
   }
   body.push(
     { segs: [{ text: "─".repeat(inner), fg: t.line }] },
-    { segs: [{ text: "Pago hoje        ", fg: t.text }, { text: money(p.paidUsd), fg: t.yellow }] },
-    { segs: [{ text: "Economia         ", fg: t.text }, { text: money(p.savedUsd), fg: t.green }, { text: "  (DeepSeek e free no preço do Opus)", fg: t.dim }] },
+    { segs: [{ text: "Paid today       ", fg: t.text }, { text: money(p.paidUsd), fg: t.yellow }] },
+    { segs: [{ text: "Saved            ", fg: t.text }, { text: money(p.savedUsd), fg: t.green }, { text: "  (DeepSeek and free at Opus prices)", fg: t.dim }] },
     blankRow(),
-    ...paragraph(`"se fosse API": os mesmos tokens no Claude (Opus 5.5; Sonnet/Haiku quando foi esse o modelo). Só este computador. Cotas free zeram às ${p.freeReset}.`, inner, t.dim),
+    ...paragraph(`"if it were API": the same tokens on Claude (Opus 5.5; Sonnet/Haiku when that was the model). This computer only. Free quotas reset at ${p.freeReset}.`, inner, t.dim),
     blankRow(),
-    ...paragraph("Qualquer tecla fecha.", inner, t.dim),
+    ...paragraph("Any key closes.", inner, t.dim),
   );
-  return boxRows(`consumo de hoje · ${p.day.split("-").reverse().join("/")}`, body, chatOuterW, t, boxW);
+  return boxRows(`today's usage · ${p.day.split("-").reverse().join("/")}`, body, chatOuterW, t, boxW);
 }

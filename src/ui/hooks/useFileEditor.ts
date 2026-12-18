@@ -28,7 +28,7 @@ export function useFileEditor(core: AppCore, view: ViewState, deps: { sessions: 
     try {
       text = readFileSync(path, "utf8");
     } catch {
-      return notice(`não consegui ler ${path}`, "error");
+      return notice(`could not read ${path}`, "error");
     }
     view.setOverlay({
       kind: "agent-edit",
@@ -46,19 +46,19 @@ export function useFileEditor(core: AppCore, view: ViewState, deps: { sessions: 
     try {
       writeFileSync(o.path, o.ce.editor.value);
     } catch (err) {
-      return notice(`não consegui salvar ${o.path}: ${(err as Error).message}`, "error");
+      return notice(`could not save ${o.path}: ${(err as Error).message}`, "error");
     }
     if (o.back === "flows") {
       flows.reloadFlows();
       // Always-rules and the flow summary live in the system prompt: idle sessions restart.
       sessions.restartIdleSessions();
-      notice(`${I.save} ${basename(o.path)} salvo · vale a partir da próxima mensagem`);
+      notice(`${I.save} ${basename(o.path)} saved · applies from the next message`);
       return view.setOverlay({ kind: "flows", index: Math.max(0, loadFlows(tab.cwd).findIndex((f) => f.path === o.path)) });
     }
     if (o.back === "tickets") {
       void pushTicketFile(o.path).catch(() => {});
       tickets.reloadTickets();
-      notice(`${I.save} ${basename(o.path)} salvo`);
+      notice(`${I.save} ${basename(o.path)} saved`);
       return tickets.openTickets();
     }
     agents.reloadAgents();
@@ -66,7 +66,7 @@ export function useFileEditor(core: AppCore, view: ViewState, deps: { sessions: 
     const edited = saved.find((a) => a.path === o.path);
     // The running agent changed: idle sessions pick up the new text on their next message.
     if (edited && edited.id === state.agent) sessions.restartIdleSessions();
-    notice(`${I.save} ${tildePath(o.path)} salvo${edited && edited.id === state.agent ? " · vale a partir da próxima mensagem" : ""}`);
+    notice(`${I.save} ${tildePath(o.path)} saved${edited && edited.id === state.agent ? " · applies from the next message" : ""}`);
     view.setOverlay({ kind: "agents", index: Math.max(0, saved.findIndex((a) => a.path === o.path) + 1) });
   };
 

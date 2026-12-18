@@ -51,7 +51,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
   // ---- conversations
 
   const newConversation = () => {
-    if (tab.busy) return notice("espere a resposta terminar (ou esc para cancelar) antes de trocar de conversa");
+    if (tab.busy) return notice("wait for the answer to finish (or esc to cancel) before switching conversations");
     stopSession(tab.id);
     dispatch({ type: "new-conversation", tabId: tab.id });
     view.clearReply(tab.id);
@@ -63,18 +63,18 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
 
   /** Puts back the files Claude changed in the turn starting at `firstId`, and tells Claude. */
   function undoTurn(firstId: string) {
-    if (tab.busy) return notice("espere a resposta terminar para desfazer");
+    if (tab.busy) return notice("wait for the answer to finish before undoing");
     const { restored, skipped, undone } = restoreTurn(tab.blocks, firstId, tab.cwd);
     if (undone.length) {
       dispatch({ type: "undone", tabId: tab.id, toolIds: undone });
       dispatch({
         type: "add-context",
         tabId: tab.id,
-        text: `[O usuário desfez suas últimas alterações; estes arquivos voltaram ao estado anterior: ${restored.join(", ")}]`,
+        text: `[The user undid your last changes; these files went back to their previous state: ${restored.join(", ")}]`,
       });
-      notice(`${I.undo} desfeito: ${restored.join(", ")}`);
+      notice(`${I.undo} undone: ${restored.join(", ")}`);
     }
-    if (skipped.length) notice(`não desfiz (o arquivo mudou depois): ${skipped.join(", ")}`, "error");
+    if (skipped.length) notice(`not undone (the file changed since): ${skipped.join(", ")}`, "error");
   }
 
   /** Puts `@file:line` in the input, so the file goes with the next message. */
@@ -100,11 +100,11 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
 
   /**
    * Opens a tab in `raw` (relative to the active tab); returns an error message or undefined.
-   * `draft` is what the current tab's input keeps (from `/aba`, the command itself is not a draft).
+   * `draft` is what the current tab's input keeps (from `/tab`, the command itself is not a draft).
    */
   const addTab = (raw: string, draft: ed.Editor = view.editor): string | undefined => {
     const dir = resolve(tab.cwd, expandHome(raw.trim() || "."));
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) return `não é um diretório: ${dir}`;
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) return `not a directory: ${dir}`;
     const open = state.tabs.findIndex((x) => x.cwd === dir);
     if (open >= 0) {
       switchTab(open);
@@ -122,7 +122,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
   };
 
   const closeTab = (target: Tab = tab) => {
-    if (state.tabs.length <= 1) return notice("esta é a única aba aberta");
+    if (state.tabs.length <= 1) return notice("this is the only open tab");
     stopSession(target.id);
     dispatch({ type: "close-tab", tabId: target.id });
     // The input draft belongs to the active tab; keep it when closing another one.
@@ -130,13 +130,13 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
   };
 
   const openNewTabPrompt = () =>
-    view.setOverlay({ kind: "prompt", purpose: "new-tab", title: "Diretório da nova aba", editor: ed.setText(tab.cwd + "/") });
+    view.setOverlay({ kind: "prompt", purpose: "new-tab", title: "Directory for the new tab", editor: ed.setText(tab.cwd + "/") });
 
   // ---- settings
 
   const setMode = (mode: Tab["mode"]) => {
     if (tab.mode === mode) return;
-    if (tab.busy) return notice("espere a resposta terminar antes de trocar o modo");
+    if (tab.busy) return notice("wait for the answer to finish before switching modes");
     stopSession(tab.id);
     dispatch({ type: "set-mode", tabId: tab.id, mode });
   };
@@ -147,17 +147,17 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
    * default for directories opened later. Empty = the app default (Sonnet unless changed).
    */
   const setModel = (model: string | undefined) => {
-    if (tab.busy) return notice("espere a resposta terminar antes de trocar o modelo");
+    if (tab.busy) return notice("wait for the answer to finish before switching models");
     const raw = model?.trim();
     if (raw && raw.toLowerCase().replace(/\s+/g, "-") === "deepclaude") {
-      return notice("use /deepclaude pro ou /deepclaude flash", "error");
+      return notice("use /deepclaude pro or /deepclaude flash", "error");
     }
     const next = raw ? normalizeModelId(raw) : state.defaultModel;
-    if (!isOrchestrator(next)) return notice("o phx roda só no DeepClaude (orquestrador)", "error");
+    if (!isOrchestrator(next)) return notice("phx only runs on DeepClaude (orchestrator)", "error");
     // Only this tab changes: the default (what new tabs open with) stays put.
     dispatch({ type: "set-model", tabId: tab.id, model: next });
     stopSession(tab.id);
-    notice(`modelo desta aba: ${next ? shortModel(next) : "padrão do Claude Code"} (vale a partir da próxima mensagem)`);
+    notice(`model for this tab: ${next ? shortModel(next) : "Claude Code default"} (applies from the next message)`);
   };
 
   /** The value only goes into the environment of the claude process; the chat gets the variable name. */
@@ -169,16 +169,16 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     dispatch({
       type: "add-context",
       tabId: tab.id,
-      text: `[O usuário informou um segredo na variável de ambiente $${name}. Use $${name} nos comandos, sem imprimir, ler ou exibir o valor.]`,
+      text: `[The user provided a secret in the environment variable $${name}. Use $${name} in commands, without printing, reading or showing its value.]`,
     });
-    notice(`${I.shield} $${name} disponível para o Claude, sem o valor passar pelo chat`);
+    notice(`${I.shield} $${name} available to Claude, without the value going through the chat`);
   };
 
   const setEffort = (effort: string) => {
-    if (!EFFORTS.includes(effort)) return notice("use: /esforco low | medium | high", "error");
+    if (!EFFORTS.includes(effort)) return notice("usage: /effort low | medium | high", "error");
     dispatch({ type: "set-effort", effort });
     restartIdleSessions();
-    notice(`esforço: ${effort}${effort === "low" ? " (econômico)" : ""}`);
+    notice(`effort: ${effort}${effort === "low" ? " (economical)" : ""}`);
   };
 
   /** The LGPD filter: on/off, or toggle when `on` is undefined. */
@@ -186,8 +186,8 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     dispatch({ type: "set-redact", on });
     notice(
       on
-        ? `${I.shield} filtro ligado: segredos, valores do .env e dados pessoais são mascarados; o Claude não lê .env`
-        : "filtro desligado: o texto vai como está (cuidado com logs de produção)",
+        ? `${I.shield} filter on: secrets, .env values and personal data are masked; Claude does not read .env`
+        : "filter off: text goes as is (careful with production logs)",
       on ? "info" : "error",
     );
     restartIdleSessions();
@@ -196,7 +196,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
   const setTickets = (on: boolean) => {
     dispatch({ type: "set-tickets", on });
     restartIdleSessions();
-    notice(on ? `${I.ticket} tickets ligados: o Claude registra as demandas em ${tildePath(ticketsDir())}` : "tickets desligados: o Claude não registra demandas");
+    notice(on ? `${I.ticket} tickets on: Claude records requests in ${tildePath(ticketsDir())}` : "tickets off: Claude does not record requests");
   };
 
   const setPrune = (on: boolean) => {
@@ -204,8 +204,8 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     restartIdleSessions();
     notice(
       on
-        ? `${I.gauge} economia ligada: no modelo free, saídas de ferramentas antigas viram uma linha antes de cada pedido`
-        : "economia desligada: o modelo free volta a receber o histórico inteiro",
+        ? `${I.gauge} economy on: on the free model, old tool outputs become one line before each request`
+        : "economy off: the free model gets the full history again",
     );
   };
 

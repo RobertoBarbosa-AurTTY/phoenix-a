@@ -10,32 +10,32 @@ const text = (id: string, body: string): Block => ({ kind: "text", id, text: bod
 
 describe("aside mark", () => {
   test("round-trips the question without the mark", () => {
-    const sent = withAside("qual o atalho de copiar?");
-    expect(peelAside(sent)).toEqual({ text: "qual o atalho de copiar?", aside: true });
+    const sent = withAside("what is the copy shortcut?");
+    expect(peelAside(sent)).toEqual({ text: "what is the copy shortcut?", aside: true });
     expect(sent.startsWith(ASIDE_MARK)).toBe(true);
   });
 
   test("a normal message is not an aside", () => {
-    expect(peelAside("segue o plano")).toEqual({ text: "segue o plano", aside: false });
+    expect(peelAside("follow the plan")).toEqual({ text: "follow the plan", aside: false });
   });
 });
 
 describe("withoutAsides", () => {
   test("drops every aside and the answer after it, and keeps the focus", () => {
     const blocks = [
-      user("u1", "faz a tela"),
-      text("a1", "feita"),
-      user("u2", "e o atalho?", true),
+      user("u1", "build the screen"),
+      text("a1", "built"),
+      user("u2", "and the shortcut?", true),
       text("a2", "ctrl+c"),
-      user("u3", "outra dúvida", true),
-      text("a3", "é esse"),
+      user("u3", "another question", true),
+      text("a3", "that one"),
     ];
     expect(hasAsides(blocks)).toBe(true);
     expect(withoutAsides(blocks).map((b) => b.id)).toEqual(["u1", "a1"]);
   });
 
   test("an aside in the middle does not take the later focus with it", () => {
-    const blocks = [user("u1", "foco"), user("u2", "à parte", true), text("a2", "resposta"), user("u3", "continua")];
+    const blocks = [user("u1", "focus"), user("u2", "aside", true), text("a2", "answer"), user("u3", "go on")];
     expect(withoutAsides(blocks).map((b) => b.id)).toEqual(["u1", "u3"]);
   });
 });
@@ -46,12 +46,12 @@ describe("session file cut", () => {
     try {
       const file = join(dir, "session.jsonl");
       const backup = join(dir, "focus.jsonl");
-      await writeFile(file, `{"type":"user","message":{"content":"foco"}}\n`);
+      await writeFile(file, `{"type":"user","message":{"content":"focus"}}\n`);
       await snapshotFocus(file, backup);
       await writeFile(file, `{"type":"user","message":{"content":"${ASIDE_MARK}"}}\n`, { flag: "a" });
       await snapshotFocus(file, backup);
       expect(await restoreFocusFile(file, backup)).toBe(true);
-      expect(await readFile(file, "utf8")).toBe(`{"type":"user","message":{"content":"foco"}}\n`);
+      expect(await readFile(file, "utf8")).toBe(`{"type":"user","message":{"content":"focus"}}\n`);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -62,8 +62,8 @@ describe("session file cut", () => {
     try {
       const file = join(dir, "session.jsonl");
       const backup = join(dir, "missing.jsonl");
-      const head = `{"type":"user","message":{"content":"foco"}}\n`;
-      const aside = `{"type":"user","message":{"content":"${ASIDE_MARK} dúvida"}}\n{"type":"assistant"}\n`;
+      const head = `{"type":"user","message":{"content":"focus"}}\n`;
+      const aside = `{"type":"user","message":{"content":"${ASIDE_MARK} question"}}\n{"type":"assistant"}\n`;
       await writeFile(file, head + aside);
       expect(await markOffset(file)).toBe(Buffer.byteLength(head));
       expect(await restoreFocusFile(file, backup)).toBe(true);

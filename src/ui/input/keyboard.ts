@@ -5,7 +5,7 @@
  *   3. an open overlay takes every other key (overlayKeys.ts);
  *   4. the bubble code editor, while open;
  *   5. global shortcuts (^k ^g ^b ^l ^t ^n ^v ^h ^p, alt+1…9, ⇧tab, pgup/pgdn);
- *   6. a pending permission request (s / S / n / e);
+ *   6. a pending permission request (y / Y / n / e);
  *   7. the focused pane (paneKeys.ts).
  * Pasted text (bracketed paste) and F1 (read from raw stdin) are handled here too.
  */
@@ -65,7 +65,7 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
     const ctrlH = key.backspace && rawCtrlH.current;
     rawCtrlH.current = false;
     if (process.env.CTUI_DEBUG) appendFileSync(process.env.CTUI_DEBUG, JSON.stringify({ input, key }) + "\n");
-    // Keys typed in a fast burst can arrive as one chunk ("\t\t", "texto\r").
+    // Keys typed in a fast burst can arrive as one chunk ("\t\t", "text\r").
     if (!key.ctrl && !key.meta && input.length > 1 && /[\t\r]/.test(input)) {
       const text = input.replace(/[\t\r\n]/g, "");
       if (!text) {
@@ -126,8 +126,8 @@ export function useKeyboard(ctl: Ctl, screen: Screen) {
 
     // ---- permission prompt owns the keyboard while it is open
     if (tab.permission) {
-      if (input === "s" || input === "y") return sessions.answerPermission("allow");
-      if (input === "S" || input === "Y") return sessions.answerPermission("always");
+      if (input === "y") return sessions.answerPermission("allow");
+      if (input === "Y") return sessions.answerPermission("always");
       if (input === "n" || input === "N" || key.escape) return sessions.answerPermission("deny");
       if (input === "e" || input === "E") return code.startCodeEdit("perm");
       if (key.tab) return cycleFocus(ctl, screen);

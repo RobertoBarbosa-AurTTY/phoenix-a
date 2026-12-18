@@ -51,7 +51,7 @@ export async function checkSandbaseKey(key: string): Promise<string | undefined>
       headers: { Authorization: `Bearer ${key.trim()}` },
       signal: AbortSignal.timeout(10_000),
     });
-    if (res.status === 401 || res.status === 403) return "o SandBase recusou essa chave: confira no painel do SandBase";
+    if (res.status === 401 || res.status === 403) return "SandBase refused that key: check it in the SandBase dashboard";
   } catch {
     // offline: save it anyway
   }
@@ -71,7 +71,7 @@ export function sandbaseEnv(model: string, key: string, prune = false): NodeJS.P
     prune,
     admit: () =>
       freeQuota().used >= FREE_DAILY_LIMIT
-        ? `limite diário do free esgotado (${FREE_DAILY_LIMIT}/${FREE_DAILY_LIMIT}). Zera às ${freeResetLabel()}.`
+        ? `free daily limit reached (${FREE_DAILY_LIMIT}/${FREE_DAILY_LIMIT}). Resets at ${freeResetLabel()}.`
         : undefined,
     onForward: () => noteFreeRequest(),
   });

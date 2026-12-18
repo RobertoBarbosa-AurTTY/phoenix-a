@@ -1,7 +1,7 @@
 /**
  * Usage history: one line per answer in ~/.local/state/phoenix-a/usage.jsonl
- * (model, tokens, cost, time). Sync uploads it so /gastos sees every computer;
- * without a database /gastos reads only this file.
+ * (model, tokens, cost, time). Sync uploads it so /spending sees every computer;
+ * without a database /spending reads only this file.
  */
 import { randomUUID } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -117,27 +117,27 @@ export function summarize(rows: UsageRow[], days: number, now = new Date()): Usa
 const money = (v: number) => (v === 0 ? "$0" : v < 0.01 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`);
 const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 
-/** The /gastos message, in the chat's Markdown (tables and a ```chart block). */
+/** The /spending message, in the chat's Markdown (tables and a ```chart block). */
 export function reportMarkdown(r: UsageReport, source: string): string {
-  if (!r.answers) return `**Gastos · últimos ${r.days} dias**\n\nNenhuma resposta registrada ainda: o histórico conta a partir desta versão. Fonte: ${source}.`;
+  if (!r.answers) return `**Spending · last ${r.days} days**\n\nNo answers recorded yet: history counts from this version on. Source: ${source}.`;
   const lines = [
-    `**Gastos · últimos ${r.days} dias** · ${r.answers} respostas · ${money(r.costUsd)} pagos${r.errors ? ` · ${r.errors} com erro` : ""}`,
+    `**Spending · last ${r.days} days** · ${r.answers} answers · ${money(r.costUsd)} paid${r.errors ? ` · ${r.errors} with errors` : ""}`,
     "",
   ];
   const paidDays = r.byDay.filter((d) => d.cost > 0);
-  lines.push("```chart", paidDays.length ? "title: gasto por dia (US$)" : "title: respostas por dia");
+  lines.push("```chart", paidDays.length ? "title: spending per day (US$)" : "title: answers per day");
   for (const d of r.byDay) lines.push(`${d.day}: ${paidDays.length ? Number(d.cost.toFixed(4)) : d.answers}`);
   lines.push("```", "");
-  lines.push("| modelo | respostas | tokens | tempo médio | custo |", "|---|---:|---:|---:|---:|");
-  for (const m of r.byModel) lines.push(`| ${m.model} | ${m.answers} | ${compact(m.tokens)} | ${m.avgSeconds.toFixed(1)} s | ${m.provider === "deepseek" ? money(m.cost) : m.provider === "free" ? "grátis" : "plano"} |`);
+  lines.push("| model | answers | tokens | avg time | cost |", "|---|---:|---:|---:|---:|");
+  for (const m of r.byModel) lines.push(`| ${m.model} | ${m.answers} | ${compact(m.tokens)} | ${m.avgSeconds.toFixed(1)} s | ${m.provider === "deepseek" ? money(m.cost) : m.provider === "free" ? "free" : "plan"} |`);
   if (r.byMachine.length > 1 || r.byMachine[0]?.machine) {
-    lines.push("", "| computador | respostas | custo |", "|---|---:|---:|");
+    lines.push("", "| computer | answers | cost |", "|---|---:|---:|");
     for (const k of r.byMachine) lines.push(`| ${k.machine} | ${k.answers} | ${money(k.cost)} |`);
   }
   if (r.freePeakPerMinute) {
     const pct = Math.round((r.freePeakPerMinute / 30) * 100);
-    lines.push("", `${pct >= 80 ? "> [!WARNING]" : "> [!NOTE]"}`, `> Free (SandBase): pico de ${r.freePeakPerMinute} pedido${r.freePeakPerMinute === 1 ? "" : "s"} num minuto, ${pct}% do limite de 30/min.`);
+    lines.push("", `${pct >= 80 ? "> [!WARNING]" : "> [!NOTE]"}`, `> Free (SandBase): peak of ${r.freePeakPerMinute} request${r.freePeakPerMinute === 1 ? "" : "s"} in one minute, ${pct}% of the 30/min limit.`);
   }
-  lines.push("", `Claude é cobrado pelo plano e aparece como "plano". Fonte: ${source}.`);
+  lines.push("", `Claude is billed by the plan and shows as "plan". Source: ${source}.`);
   return lines.join("\n");
 }

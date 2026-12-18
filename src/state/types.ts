@@ -15,7 +15,7 @@ export interface QueuedMessage {
   text: string;
   images?: ImageAttachment[];
   reply?: ReplyRef;
-  /** Queued while the composer was on "fora": answered, then dropped with the other asides. */
+  /** Queued while the composer was on "aside": answered, then dropped with the other asides. */
   aside?: boolean;
   /** What the bubble shows when it differs from `text` (long pastes folded to a marker). */
   display?: string;
@@ -70,13 +70,13 @@ export interface FlowStep {
   output?: string;
 }
 
-/** An orchestration run in the chat: asks first, then shows each step's progress. */
+/** A flow run in the chat: asks first, then shows each step's progress. */
 export interface FlowBlock {
   kind: "flow";
   id: string;
   flowId: string;
   name: string;
-  /** What fired it, e.g. "ticket #3 finalizado" or "manual". */
+  /** What fired it, e.g. "ticket #3 done" or "manual". */
   reason: string;
   ticket?: { id: number; title: string };
   state: "ask" | "running" | "done" | "failed" | "skipped";
@@ -150,7 +150,7 @@ export interface AppState {
   active: number;
   theme: string;
   sidebar: boolean;
-  /** Model for tabs without their own /modelo choice. */
+  /** Model for tabs without their own /model choice. */
   defaultModel?: string;
   effort: string;
   /** Show every tool call and in-between message instead of one folded line. */
@@ -160,12 +160,12 @@ export interface AppState {
   limits?: import("../claude/session.js").PlanLimits;
   /** DeepSeek account balance in USD, as its API last reported it. */
   deepseekBalance?: { usd: number; at: number };
-  /** Estimated tokens the triagem MCP kept out of Claude today. */
+  /** Estimated tokens the triage MCP kept out of Claude today. */
   saved?: number;
   sidebarMini?: boolean;
   /** Mask secrets and personal data before anything is sent (default on). */
   redact: boolean;
-  /** Custom agent id (agentes/<id>.md); undefined = default concise style. */
+  /** Custom agent id (agents/<id>.md); undefined = default concise style. */
   agent?: string;
   /** Claude records demands as tickets in the vault (default on). */
   tickets: boolean;

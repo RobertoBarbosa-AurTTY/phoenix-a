@@ -1,10 +1,10 @@
 /**
- * /teste: the logs panel running the project's tests, with a score and a "corrigir" button.
+ * /test: the logs panel running the project's tests, with a score and a "fix" button.
  *
  * The command is only taken from a task or script named exactly `test`: never guessed,
  * because a project's other test tasks may hit real environments (e2e against homolog).
  * Without one, the tab's agent investigates the repository and answers with a safe command
- * (`TESTE_CMD: …`), which is saved per folder for the next /teste.
+ * (`TEST_CMD: …`), which is saved per folder for the next /test.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -65,16 +65,16 @@ export function scoreboard(lines: string[]): Scoreboard | undefined {
   return pass === undefined && fail === undefined ? undefined : { pass: pass ?? 0, fail: fail ?? 0 };
 }
 
-const MAX_FALHAS = 200;
+const MAX_FAILURES = 200;
 
 /** The last run without the passing lines: the failures with their errors and stacks, for the agent. */
-export function falhas(lines: string[]): string {
+export function failures(lines: string[]): string {
   const run = lines.slice(lastRunStart(lines)).filter((l) => !/^\s*(\(pass\)|✓|√)|\.\.\. ok \(/.test(l) && l.trim());
-  return run.slice(-MAX_FALHAS).join("\n");
+  return run.slice(-MAX_FAILURES).join("\n");
 }
 
 /** Commands found by the agent, per folder. */
-export const testsFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "testes.json");
+export const testsFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "tests.json");
 
 function readSaved(file: string): Record<string, string> {
   return (readJson(file) as Record<string, string> | undefined) ?? {};
@@ -93,26 +93,26 @@ export function saveTestCommand(cwd: string, cmd: string | undefined, file = tes
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, JSON.stringify(all, null, 2) + "\n");
   } catch {
-    // A convenience: the next /teste just asks again.
+    // A convenience: the next /test just asks again.
   }
 }
 
-export const TEST_MARK = "TESTE_CMD:";
+export const TEST_MARK = "TEST_CMD:";
 
 /** What the agent is asked when the project has no `test` task. */
 export function discoveryPrompt(cwd: string): string {
   return [
-    `[/teste] Este projeto (${cwd}) não tem uma task/script \`test\`. Descubra como rodar os testes dele com segurança e me devolva o comando.`,
+    `[/test] This project (${cwd}) has no \`test\` task/script. Find out how to run its tests safely and give me the command.`,
     "",
-    "Regras (segurança acima de cobertura):",
-    "1. Procure os arquivos de teste e a configuração (deno.json, package.json, vitest/jest config, pastas de teste). Não edite nenhum arquivo.",
-    "2. Deixe de fora todo teste que toque coisa real: banco (sequelize, prisma, knex, mysql, redis), HTTP/API, filas, envio de mensagem/e-mail, e pastas e2e/integration. Leia os imports na dúvida.",
-    "3. Se o executor tiver permissões (Deno), não use -A: use só --allow-read --allow-env (sem rede e sem escrita). Use --env-file só com um arquivo que já existe, e só se os testes precisarem das variáveis.",
-    "4. Inclua o modo watch se o executor tiver (--watch).",
-    "5. Rode o comando UMA vez, sem watch, só se o executor bloquear rede e escrita (Deno sem -A); senão, não rode.",
-    "6. Responda curto: o que ficou de fora e por quê, e o scoreboard se rodou. A ÚLTIMA linha deve ser exatamente:",
-    `${TEST_MARK} <comando completo, numa linha só, sem crases>`,
-    `ou, se não houver testes seguros: ${TEST_MARK} nenhum`,
+    "Rules (safety over coverage):",
+    "1. Look for the test files and the configuration (deno.json, package.json, vitest/jest config, test folders). Do not edit any file.",
+    "2. Leave out every test that touches something real: database (sequelize, prisma, knex, mysql, redis), HTTP/API, queues, sending messages/e-mail, and e2e/integration folders. Read the imports when in doubt.",
+    "3. If the runner has permissions (Deno), do not use -A: use only --allow-read --allow-env (no network and no writes). Use --env-file only with a file that already exists, and only if the tests need the variables.",
+    "4. Include watch mode if the runner has one (--watch).",
+    "5. Run the command ONCE, without watch, only if the runner blocks network and writes (Deno without -A); otherwise, do not run it.",
+    "6. Answer briefly: what was left out and why, and the score if you ran it. The LAST line must be exactly:",
+    `${TEST_MARK} <full command, on one line, without backticks>`,
+    `or, if there are no safe tests: ${TEST_MARK} none`,
   ].join("\n");
 }
 
@@ -121,13 +121,13 @@ export function unsafeDeno(cmd: string): boolean {
   return /\bdeno\b/.test(cmd) && /(^|\s)(-A|--allow-all|--allow-net|--allow-write|--allow-run|--allow-ffi|--allow-sys)\b/.test(cmd);
 }
 
-/** The command in the agent's answer; undefined when it gave none (or said "nenhum"). */
+/** The command in the agent's answer; undefined when it gave none (or said "none"). */
 export function parseTestCmd(answer: string): string | undefined {
   const lines = answer.split("\n").map((l) => l.trim().replace(/^[`*]+|[`*]+$/g, "").trim());
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i]!.startsWith(TEST_MARK)) continue;
     const cmd = lines[i]!.slice(TEST_MARK.length).replace(/^[\s`*]+|[\s`*]+$/g, "");
-    return cmd && !/^nenhum\b/i.test(cmd) ? cmd : undefined;
+    return cmd && !/^none\b/i.test(cmd) ? cmd : undefined;
   }
   return undefined;
 }

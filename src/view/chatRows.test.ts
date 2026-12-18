@@ -33,10 +33,10 @@ describe("message selection", () => {
   test("each visible message is a reply target, in order, and a tool stays a tool", () => {
     const layout = buildChat(
       tab([
-        { kind: "user", id: "u1", text: "primeira" },
+        { kind: "user", id: "u1", text: "first" },
         tool,
-        { kind: "text", id: "a4", text: "mensagem quatro sobre o cache" },
-        { kind: "user", id: "u2", text: "e a outra?", reply: { blockId: "a4", author: "claude", excerpt: "mensagem quatro sobre o cache" } },
+        { kind: "text", id: "a4", text: "message four about the cache" },
+        { kind: "user", id: "u2", text: "and the other one?", reply: { blockId: "a4", author: "claude", excerpt: "message four about the cache" } },
       ]),
       80,
       themes[0]!,
@@ -49,22 +49,22 @@ describe("message selection", () => {
     expect(ids).toContain("group:tool1");
     expect(ids.indexOf("msg:u1")).toBeLessThan(ids.indexOf("msg:a4"));
     expect(ids.indexOf("msg:a4")).toBeLessThan(ids.indexOf("msg:u2"));
-    const quoted = layout.rows.some((r) => r.segs.some((s) => s.text.includes("mensagem quatro sobre o cache")));
+    const quoted = layout.rows.some((r) => r.segs.some((s) => s.text.includes("message four about the cache")));
     expect(quoted).toBe(true);
   });
 
-  test("a side question is marked à parte on the question and on the answer", () => {
+  test("a side question is marked aside on the question and on the answer", () => {
     const layout = buildChat(
       tab([
-        { kind: "user", id: "u1", text: "dúvida à parte", aside: true },
-        { kind: "text", id: "a1", text: "resposta curta" },
+        { kind: "user", id: "u1", text: "side question", aside: true },
+        { kind: "text", id: "a1", text: "short answer" },
       ]),
       80,
       themes[0]!,
       { frame: "·", details: true, expanded: new Set() },
     );
     const labels = layout.rows.flatMap((r) => r.segs.map((s) => s.text));
-    expect(labels).toContain(" · à parte");
-    expect(labels.filter((t) => t === " · à parte").length).toBe(2);
+    expect(labels).toContain(" · aside");
+    expect(labels.filter((t) => t === " · aside").length).toBe(2);
   });
 });

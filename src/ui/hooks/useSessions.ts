@@ -8,7 +8,7 @@
  * events into reducer actions plus desktop notifications.
  *
  * Other features react to session events through `listeners` (tickets and
- * orchestration register there), so this hook does not depend on them.
+ * flows register there), so this hook does not depend on them.
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
@@ -78,15 +78,15 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (looking) return;
     if (event.type === "permission") {
       const what = typeof event.input.file_path === "string" ? event.input.file_path.split("/").pop() : event.description ?? "";
-      notify(`Phoenix A · ${target.name}`, `Pedindo permissão: ${event.toolName} ${what}`.trim(), true);
+      notify(`Phoenix A · ${target.name}`, `Asking permission: ${event.toolName} ${what}`.trim(), true);
       dispatch({ type: "set-unread", tabId: target.id, unread: true });
     } else if (event.type === "result") {
       const last = [...target.blocks].reverse().find((b) => b.kind === "text");
       const line = last && last.kind === "text" ? last.text.replace(/[#*`>|]/g, "").trim().split("\n")[0] ?? "" : "";
-      notify(`Phoenix A · ${target.name}`, event.isError ? "Terminou com erro" : line || "Resposta pronta");
+      notify(`Phoenix A · ${target.name}`, event.isError ? "Finished with an error" : line || "Answer ready");
       dispatch({ type: "set-unread", tabId: target.id, unread: true });
     } else if (event.type === "exit" && event.error) {
-      notify(`Phoenix A · ${target.name}`, `Erro: ${event.error}`, true);
+      notify(`Phoenix A · ${target.name}`, `Error: ${event.error}`, true);
     }
   }
 
@@ -151,9 +151,9 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   };
 
   /** Sends a message: queued context first, secrets masked, images as content blocks. */
-  /** When each tab's current turn started, for the usage history (/gastos). */
+  /** When each tab's current turn started, for the usage history (/spending). */
   const turnStart = useRef(new Map<string, number>());
-  /** What each tab asked in its current turn, and how many tools the answer used, for the call trace (/rastro). */
+  /** What each tab asked in its current turn, and how many tools the answer used, for the call trace (/trace). */
   const turnTrace = useRef(new Map<string, { prompt: string; tools: number }>());
   /** A send that is still preparing (cutting asides out of the file) and has not marked the tab busy yet. */
   const inflight = useRef(new Set<string>());
@@ -161,17 +161,17 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
   /** The daily cap is spent: say when it resets and do not start another request. */
   const freeBlocked = (target: Tab): boolean => {
     if (!isFreeModel(tabModel(target, stateRef.current)) || freeQuota().used < FREE_DAILY_LIMIT) return false;
-    core.notice(`limite diário do free esgotado (${FREE_DAILY_LIMIT}/${FREE_DAILY_LIMIT}). Zera às ${freeResetLabel()}.`, "error", target.id);
+    core.notice(`free daily limit used up (${FREE_DAILY_LIMIT}/${FREE_DAILY_LIMIT}). Resets at ${freeResetLabel()}.`, "error", target.id);
     return true;
   };
 
   const send = (target: Tab, text: string, images: ImageAttachment[] = [], reply?: ReplyRef, aside = false, display?: string) => {
     if (isDeepseekModel(tabModel(target, stateRef.current)) && !deepseekKey()) {
-      core.notice("o DeepSeek precisa da sua chave de API: /deepseek abre um popup para informá-la (não passa pelo chat)", "error", target.id);
+      core.notice("DeepSeek needs your API key: /deepseek opens a popup to enter it (it does not go through the chat)", "error", target.id);
       return;
     }
     if (isFreeModel(tabModel(target, stateRef.current)) && !sandbaseKey()) {
-      core.notice("o modelo free precisa da chave do SandBase: /sandbase abre um popup para informá-la (não passa pelo chat)", "error", target.id);
+      core.notice("the free model needs the SandBase key: /sandbase opens a popup to enter it (it does not go through the chat)", "error", target.id);
       return;
     }
     if (freeBlocked(target)) return;
@@ -183,7 +183,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     void deliver(target, text, images, reply, aside, display)
       .catch((err: unknown) => {
         const message = err instanceof Error ? err.message : String(err);
-        core.notice(`não consegui preparar a mensagem: ${message}`, "error", target.id);
+        core.notice(`could not prepare the message: ${message}`, "error", target.id);
       })
       .finally(() => inflight.current.delete(target.id));
   };
@@ -224,7 +224,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (stateRef.current.redact) {
       const r = redact(full, target.cwd);
       full = r.text;
-      if (r.count) core.notice(`${I.shield} ${r.count} dado(s) sensível(is) mascarado(s) antes de enviar · /filtro para desligar`, "info", target.id);
+      if (r.count) core.notice(`${I.shield} ${r.count} sensitive item(s) masked before sending · /filter to turn off`, "info", target.id);
     }
     dispatch({ type: "send", tabId: current.id, text: display ?? text, images: images.length ? images.map((i) => i.thumb) : undefined, reply, aside });
     view.setScroll(0);
@@ -282,7 +282,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     const s = sessions.current.get(tab.id);
     if (!p || !s) return;
     if (choice === "deny") {
-      s.respond(p.requestId, { behavior: "deny", message: "O usuário recusou esta ação." });
+      s.respond(p.requestId, { behavior: "deny", message: "The user denied this action." });
       dispatch({ type: "permission-done", tabId: tab.id, allowed: false });
     } else {
       s.respond(p.requestId, { behavior: "allow", updatedInput: updatedInput ?? p.input });
@@ -300,8 +300,8 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     const { peak, until } = deepseekPeak();
     if (!peak || peakWarned.current === until.getTime()) return;
     peakWarned.current = until.getTime();
-    const end = until.toLocaleString("pt-BR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
-    core.notice(`horário de pico do DeepSeek: o preço está em dobro até ${end}`, "info", tabId);
+    const end = until.toLocaleString("en-US", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    core.notice(`DeepSeek peak hours: prices are doubled until ${end}`, "info", tabId);
   };
   const lowWarned = useRef(false);
   /** Asks DeepSeek for the balance; warns once when it drops under $0.50. */
@@ -311,7 +311,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       dispatch({ type: "set-deepseek-balance", usd });
       if (usd < 0.5 && !lowWarned.current) {
         lowWarned.current = true;
-        core.notice(`saldo do DeepSeek baixo: $${usd.toFixed(2)}. Recarregue em platform.deepseek.com/top_up`, "error");
+        core.notice(`DeepSeek balance low: $${usd.toFixed(2)}. Top up at platform.deepseek.com/top_up`, "error");
       }
     });
   };
@@ -349,7 +349,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     if (event.type === "tool-result" && !event.isError) {
       const tool = current.blocks.find((b): b is ToolBlock => b.kind === "tool" && b.id === event.toolUseId);
       if (tool?.snapshot) extra.after = { [tool.id]: readOrNull(tool.snapshot.path) };
-      if (tool?.name.startsWith("mcp__triagem__")) savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
+      if (tool?.name.startsWith("mcp__triage__")) savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
       if (tool?.name.startsWith("mcp__tickets__")) listeners.current.ticketEvent(tabId, event.text);
     }
     dispatch({ type: "session", tabId, event, extra });
@@ -419,7 +419,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     };
   }, [refreshTab]);
 
-  // Tokens saved today by the triagem MCP, for the status bar.
+  // Tokens saved today by the triage MCP, for the status bar.
   useEffect(() => {
     savedToday().then((saved) => dispatch({ type: "set-saved", saved }));
   }, []);
@@ -432,7 +432,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
       show(q.used);
       if (q.used === FREE_WARN_AT) {
         const tabId = stateRef.current.tabs[stateRef.current.active]?.id;
-        if (tabId) latest.current.notice(`free: ${q.used} de ${FREE_DAILY_LIMIT} pedidos hoje. Zera às ${freeResetLabel()}.`, "info", tabId);
+        if (tabId) latest.current.notice(`free: ${q.used} of ${FREE_DAILY_LIMIT} requests today. Resets at ${freeResetLabel()}.`, "info", tabId);
       }
     });
   }, []);

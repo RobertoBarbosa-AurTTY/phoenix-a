@@ -8,7 +8,7 @@ const big = "y".repeat(4000);
 
 function turn(n: number) {
   return [
-    { role: "user", content: "faz" },
+    { role: "user", content: "do it" },
     { role: "assistant", content: [{ type: "tool_use", id: `t${n}`, name: "Read", input: {} }] },
     { role: "user", content: [{ type: "tool_result", tool_use_id: `t${n}`, content: big }] },
     { role: "assistant", content: [{ type: "text", text: "ok" }] },
@@ -54,7 +54,7 @@ describe("proxy", () => {
       expect(forwarded.model).toBe("free");
       const notes = forwarded.messages.filter(
         (m: { content?: unknown }) =>
-          Array.isArray(m.content) && String(m.content[0]?.content ?? "").startsWith("[podado:"),
+          Array.isArray(m.content) && String(m.content[0]?.content ?? "").startsWith("[pruned:"),
       );
       // keepRecent defaults to 2, so the two older turns are notes and the last two keep the body.
       expect(notes).toHaveLength(2);
@@ -94,7 +94,7 @@ describe("proxy", () => {
     let used = 0;
     const proxy = startProxy({
       target: up.origin,
-      admit: () => (used >= 1 ? "limite diário do free esgotado" : undefined),
+      admit: () => (used >= 1 ? "free daily limit used up" : undefined),
       onForward: () => used++,
     });
     try {
@@ -114,7 +114,7 @@ describe("proxy", () => {
         signal: AbortSignal.timeout(5000),
       });
       expect(second.status).toBe(400);
-      expect(await second.text()).toContain("limite diário");
+      expect(await second.text()).toContain("daily limit");
       expect(used).toBe(1);
     } finally {
       proxy.stop();
@@ -179,7 +179,7 @@ describe("proxy", () => {
       });
       const pruned = JSON.parse(up.body());
       const notes = pruned.messages.filter(
-        (m: { content?: unknown }) => Array.isArray(m.content) && String(m.content[0]?.content ?? "").startsWith("[podado:"),
+        (m: { content?: unknown }) => Array.isArray(m.content) && String(m.content[0]?.content ?? "").startsWith("[pruned:"),
       );
       expect(notes).toHaveLength(2);
 
@@ -233,7 +233,7 @@ describe("proxy", () => {
     };
     const notesIn = (raw: string) =>
       JSON.parse(raw).messages.filter(
-        (m: { content?: unknown }) => Array.isArray(m.content) && String(m.content[0]?.content ?? "").startsWith("[podado:"),
+        (m: { content?: unknown }) => Array.isArray(m.content) && String(m.content[0]?.content ?? "").startsWith("[pruned:"),
       ).length;
     try {
       expect((await (await fetch(`${proxy.url}/_proxy/mode`)).json()) as any).toEqual({ mode: "auto", pruning: false });

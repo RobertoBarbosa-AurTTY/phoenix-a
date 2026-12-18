@@ -45,8 +45,8 @@ describe("stream_event", () => {
     const p = new StreamParser();
     p.parse(ev({ type: "message_start", message: { id: "m1" } }));
     expect(p.parse(ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })).events).toEqual([{ type: "text-start", key: "m1:0" }]);
-    expect(p.parse(ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "olá" } })).events).toEqual([
-      { type: "text-delta", key: "m1:0", text: "olá" },
+    expect(p.parse(ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hello" } })).events).toEqual([
+      { type: "text-delta", key: "m1:0", text: "hello" },
     ]);
   });
 
@@ -93,14 +93,14 @@ describe("user (tool results)", () => {
       message: {
         content: [
           { type: "tool_result", tool_use_id: "t1", content: "ok" },
-          { type: "tool_result", tool_use_id: "t2", is_error: true, content: [{ type: "text", text: "falhou" }, { type: "image" }] },
-          { type: "text", text: "ignorado" },
+          { type: "tool_result", tool_use_id: "t2", is_error: true, content: [{ type: "text", text: "failed" }, { type: "image" }] },
+          { type: "text", text: "ignored" },
         ],
       },
     });
     expect(events).toEqual([
       { type: "tool-result", toolUseId: "t1", text: "ok", isError: false },
-      { type: "tool-result", toolUseId: "t2", text: "falhou\n[imagem]", isError: true },
+      { type: "tool-result", toolUseId: "t2", text: "failed\n[image]", isError: true },
     ]);
   });
 
@@ -114,10 +114,10 @@ describe("control_request", () => {
     const { events, reply } = parse({
       type: "control_request",
       request_id: "r1",
-      request: { subtype: "can_use_tool", tool_name: "Edit", tool_use_id: "t1", input: { file_path: "/a" }, description: "edita" },
+      request: { subtype: "can_use_tool", tool_name: "Edit", tool_use_id: "t1", input: { file_path: "/a" }, description: "edits" },
     });
     expect(reply).toBeUndefined();
-    expect(events).toEqual([{ type: "permission", requestId: "r1", toolName: "Edit", toolUseId: "t1", input: { file_path: "/a" }, description: "edita" }]);
+    expect(events).toEqual([{ type: "permission", requestId: "r1", toolName: "Edit", toolUseId: "t1", input: { file_path: "/a" }, description: "edits" }]);
   });
 
   test("any other subtype is answered with an error so the CLI does not hang", () => {
@@ -156,7 +156,7 @@ describe("result", () => {
     type: "result",
     session_id: "s1",
     is_error: false,
-    result: "pronto",
+    result: "done",
     usage: { input_tokens: 1, output_tokens: 2 },
     modelUsage,
     ...extra,
@@ -168,7 +168,7 @@ describe("result", () => {
       type: "result",
       sessionId: "s1",
       isError: false,
-      text: "pronto",
+      text: "done",
       contextWindow: 200000,
       turnTokens: { "claude-sonnet-5-5": { inputTokens: 100, outputTokens: 50, cacheReadInputTokens: 10 } },
     });
@@ -197,10 +197,10 @@ describe("result", () => {
 describe("drift and noise", () => {
   test("a message type the CLI added later is counted, not fatal", () => {
     const p = new StreamParser();
-    expect(p.parse({ type: "novo_tipo_2027" }).events).toEqual([]);
-    p.parse({ type: "novo_tipo_2027" });
+    expect(p.parse({ type: "new_type_2027" }).events).toEqual([]);
+    p.parse({ type: "new_type_2027" });
     p.parse({});
-    expect(Object.fromEntries(p.unknown)).toEqual({ novo_tipo_2027: 2, "(sem type)": 1 });
+    expect(Object.fromEntries(p.unknown)).toEqual({ new_type_2027: 2, "(no type)": 1 });
   });
 
   test("non-object lines (null, number) are ignored", () => {
@@ -217,7 +217,7 @@ describe("drift and noise", () => {
 describe("flattenContent", () => {
   test("string, blocks and anything else", () => {
     expect(flattenContent("a")).toBe("a");
-    expect(flattenContent([{ type: "text", text: "a" }, { type: "image" }, { type: "x" }])).toBe("a\n[imagem]\n");
+    expect(flattenContent([{ type: "text", text: "a" }, { type: "image" }, { type: "x" }])).toBe("a\n[image]\n");
     expect(flattenContent(undefined)).toBe("");
   });
 });

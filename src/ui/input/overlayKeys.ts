@@ -50,7 +50,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
         try {
           writeFileSync(path, o.ce.editor.value);
         } catch (err) {
-          return setOverlay({ ...o, error: `não consegui salvar: ${(err as Error).message}` });
+          return setOverlay({ ...o, error: `couldn't save: ${(err as Error).message}` });
         }
       }
       const list = listNotes();
@@ -60,17 +60,17 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
       try {
         writeFileSync(path, o.ce.editor.value);
       } catch (err) {
-        return setOverlay({ ...o, error: `não consegui salvar: ${(err as Error).message}` });
+        return setOverlay({ ...o, error: `couldn't save: ${(err as Error).message}` });
       }
       setOverlay({ ...o, ce: { ...o.ce, original: o.ce.editor.value }, error: undefined });
       return;
     }
     if (key.ctrl && input === "r") {
       if (o.busy) return;
-      const texto = o.ce.editor.value;
+      const text = o.ce.editor.value;
       setOverlay({ ...o, busy: true, error: undefined });
       const same = (cur: Overlay | null) => (cur?.kind === "note-edit" && cur.path === path ? cur : undefined);
-      void fixText(texto).then(
+      void fixText(text).then(
         (fixed) =>
           setOverlay((cur) => {
             const c = same(cur);
@@ -81,7 +81,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
           setOverlay((cur) => {
             const c = same(cur);
             if (!c) return cur;
-            return { ...c, busy: false, error: (err as Error).message || "falha ao corrigir" };
+            return { ...c, busy: false, error: (err as Error).message || "fix failed" };
           }),
       );
       return;
@@ -107,10 +107,10 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     if (key.escape || (key.ctrl && input === "p")) return setOverlay(null);
     if (up(key, input)) return setOverlay({ ...o, index: Math.max(0, o.index - 1) });
     if (down(key, input)) return setOverlay({ ...o, index: Math.max(0, Math.min(o.list.length - 1, o.index + 1)) });
-    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-note", title: "Título da nota", editor: ed.emptyEditor });
+    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-note", title: "Note title", editor: ed.emptyEditor });
     const sel = o.list[o.index];
     if (!sel) return;
-    if (key.return) return openNota(ctl, sel.path);
+    if (key.return) return openNote(ctl, sel.path);
     return;
   }
   if (o.kind === "restart") return;
@@ -128,7 +128,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     const list = flows.flows;
     if (up(key, input)) return setOverlay({ ...o, index: Math.max(0, o.index - 1) });
     if (down(key, input)) return setOverlay({ ...o, index: Math.min(list.length - 1, o.index + 1) });
-    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-flow", title: "Nome da orquestração (ex.: Entrega)", editor: ed.emptyEditor });
+    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-flow", title: "Flow name (e.g. Delivery)", editor: ed.emptyEditor });
     const f = list[o.index];
     if (!f) return;
     if (input === "e") return files.editFile(f.path, "flows");
@@ -145,12 +145,12 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     if (up(key, input)) return setOverlay({ ...o, index: Math.max(0, o.index - 1) });
     if (down(key, input)) return setOverlay({ ...o, index: Math.min(list.length - 1, o.index + 1) });
     if (key.tab || input === "t") return setOverlay({ ...o, all: !o.all, index: 0 });
-    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-ticket", title: "Título da demanda", editor: ed.emptyEditor });
+    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-ticket", title: "Ticket title", editor: ed.emptyEditor });
     if (!sel) return;
     if (key.return || input === "e") return files.editFile(sel.path, "tickets");
-    if (input === "f") return tickets.askTicketResult(sel, "finalizado");
-    if (input === "c") return tickets.askTicketResult(sel, "cancelado");
-    if (input === "p") return tickets.askTicketResult(sel, "pendente");
+    if (input === "d") return tickets.askTicketResult(sel, "done");
+    if (input === "c") return tickets.askTicketResult(sel, "cancelled");
+    if (input === "r") return tickets.askTicketResult(sel, "open");
     return;
   }
 
@@ -165,9 +165,9 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
     }
     if (input === "e") {
       const a = list[o.index - 1];
-      return a ? files.editFile(a.path) : notice("o agente padrão não tem arquivo; crie um com n");
+      return a ? files.editFile(a.path) : notice("the default agent has no file; create one with n");
     }
-    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-agent", title: "Nome do novo agente (ex.: Revisor)", editor: ed.emptyEditor });
+    if (input === "n") return setOverlay({ kind: "prompt", purpose: "new-agent", title: "New agent name (e.g. Reviewer)", editor: ed.emptyEditor });
     if (key.ctrl && input === "g") return setOverlay(null);
     return;
   }
@@ -216,7 +216,7 @@ export function overlayKeys(ctl: Ctl, screen: Screen, o: Overlay, input: string,
 }
 
 /** A note open in the editor overlay. */
-function notaEditor(path: string, text: string): Extract<Overlay, { kind: "note-edit" }> {
+function noteEditor(path: string, text: string): Extract<Overlay, { kind: "note-edit" }> {
   const name = basename(path);
   return {
     kind: "note-edit",
@@ -227,14 +227,14 @@ function notaEditor(path: string, text: string): Extract<Overlay, { kind: "note-
 }
 
 /** Reads the note and opens it in the editor; a read error becomes a chat notice. */
-function openNota(ctl: Ctl, path: string): void {
+function openNote(ctl: Ctl, path: string): void {
   let text = "";
   try {
     text = readFileSync(path, "utf8");
   } catch {
-    return ctl.core.notice(`não consegui ler ${path}`, "error");
+    return ctl.core.notice(`couldn't read ${path}`, "error");
   }
-  ctl.view.setOverlay(notaEditor(path, text));
+  ctl.view.setOverlay(noteEditor(path, text));
 }
 
 /** ⏎ in a one-line prompt: what happens depends on what it was asking for. */
@@ -252,51 +252,51 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
       ws.setSecret(o.name!, value);
       break;
     case "deepseek-key": {
-      if (!value.trim()) return setOverlay({ ...o, error: "cole a chave (começa com sk-)" });
-      setOverlay({ ...o, error: "verificando a chave…" });
+      if (!value.trim()) return setOverlay({ ...o, error: "paste the key (starts with sk-)" });
+      setOverlay({ ...o, error: "checking the key…" });
       void checkDeepseekKey(value).then((error) => {
         if (error) return setOverlay((cur) => (cur?.kind === "prompt" && cur.purpose === "deepseek-key" ? { ...cur, error } : cur));
         setOverlay(null);
         saveDeepseekKey(value);
         // DeepSeek sessions started with the old key keep using it: they restart (resuming) on the next message.
         for (const t of core.state.tabs) if (isDeepseekModel(tabModel(t, core.state))) ctl.sessions.stopSession(t.id);
-        core.notice(`chave do DeepSeek salva em ${tildePath(deepseekKeyPath())} (só você lê)`);
+        core.notice(`DeepSeek key saved to ${tildePath(deepseekKeyPath())} (only you can read it)`);
         // Opened from the model picker: switch to the chosen DeepSeek model right away.
         if (o.name) ws.setModel(o.name);
-        else core.notice("use /deepclaude pro ou /deepclaude flash nesta aba");
+        else core.notice("use /deepclaude pro or /deepclaude flash in this tab");
       });
       return;
     }
     case "sandbase-key": {
-      if (!value.trim()) return setOverlay({ ...o, error: "cole a chave do SandBase" });
-      setOverlay({ ...o, error: "verificando a chave…" });
+      if (!value.trim()) return setOverlay({ ...o, error: "paste the SandBase key" });
+      setOverlay({ ...o, error: "checking the key…" });
       void checkSandbaseKey(value).then((error) => {
         if (error) return setOverlay((cur) => (cur?.kind === "prompt" && cur.purpose === "sandbase-key" ? { ...cur, error } : cur));
         setOverlay(null);
         saveSandbaseKey(value);
         // Free sessions started with the old key keep using it: they restart (resuming) on the next message.
         for (const t of core.state.tabs) if (isFreeModel(tabModel(t, core.state))) ctl.sessions.stopSession(t.id);
-        core.notice(`chave do SandBase salva em ${tildePath(sandbaseKeyPath())} (só você lê)`);
+        core.notice(`SandBase key saved to ${tildePath(sandbaseKeyPath())} (only you can read it)`);
         if (o.name) ws.setModel(o.name);
-        else core.notice("escolha DeepSeek Free em /modelo para usar nesta aba");
+        else core.notice("pick DeepSeek Free in /model to use it in this tab");
       });
       return;
     }
     case "new-flow": {
       const name = value.trim();
       const id = agentId(name);
-      if (!id) return setOverlay({ ...o, error: "use letras ou números no nome" });
+      if (!id) return setOverlay({ ...o, error: "use letters or numbers in the name" });
       const path = createFlow(id, name);
       flows.reloadFlows();
       return files.editFile(path, "flows");
     }
     case "new-ticket": {
       const title = value.trim();
-      if (!title) return setOverlay({ ...o, error: "dê um título à demanda" });
+      if (!title) return setOverlay({ ...o, error: "give the ticket a title" });
       const created = openTicket(title, "", tickets.project);
       void pushTicketNow(created).catch(() => {});
       tickets.reloadTickets();
-      core.notice(`${I.ticket} ticket #${created.id} aberto: ${created.title}`);
+      core.notice(`${I.ticket} ticket #${created.id} opened: ${created.title}`);
       return tickets.openTickets();
     }
     case "new-note": {
@@ -306,7 +306,7 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
       } catch (err) {
         return setOverlay({ ...o, error: (err as Error).message });
       }
-      return openNota(ctl, path);
+      return openNote(ctl, path);
     }
     case "ticket-result": {
       const target = tickets.allTickets.find((x) => x.id === o.ticket);
@@ -315,7 +315,7 @@ function submitPrompt(ctl: Ctl, o: Extract<Overlay, { kind: "prompt" }>): void {
     }
     case "new-agent": {
       const name = value.trim();
-      if (!agentId(name)) return setOverlay({ ...o, error: "use letras ou números no nome" });
+      if (!agentId(name)) return setOverlay({ ...o, error: "use letters or numbers in the name" });
       const path = createAgent(name);
       agents.reloadAgents();
       return files.editFile(path);

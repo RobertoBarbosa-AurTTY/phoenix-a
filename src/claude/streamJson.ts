@@ -207,7 +207,7 @@ export class StreamParser {
       }
 
       default: {
-        const kind = String(msg.type ?? "(sem type)");
+        const kind = String(msg.type ?? "(no type)");
         this.unknown.set(kind, (this.unknown.get(kind) ?? 0) + 1);
         return { events: [] };
       }
@@ -246,7 +246,7 @@ export function flattenContent(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content
-      .map((c: any) => (c?.type === "text" ? c.text : c?.type === "image" ? "[imagem]" : ""))
+      .map((c: any) => (c?.type === "text" ? c.text : c?.type === "image" ? "[image]" : ""))
       .join("\n");
   }
   return "";

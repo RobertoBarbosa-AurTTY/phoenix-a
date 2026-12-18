@@ -6,7 +6,7 @@ import { fixText, createNote, listNotes, notesDir } from "./notes.js";
 
 const temps: string[] = [];
 function tempDir(): string {
-  const d = mkdtempSync(join(tmpdir(), "phx-notas-"));
+  const d = mkdtempSync(join(tmpdir(), "phx-notes-"));
   temps.push(d);
   return d;
 }
@@ -18,18 +18,18 @@ afterEach(() => {
 describe("listNotes", () => {
   test("lists .md notes newest first and ignores other files", () => {
     const dir = tempDir();
-    const old = join(dir, "antiga.md");
-    const recent = join(dir, "nova.md");
-    writeFileSync(old, "# antiga\n");
-    writeFileSync(recent, "# nova\n");
-    writeFileSync(join(dir, "imagem.png"), "x");
-    writeFileSync(join(dir, "texto.txt"), "x");
+    const old = join(dir, "old.md");
+    const recent = join(dir, "recent.md");
+    writeFileSync(old, "# old\n");
+    writeFileSync(recent, "# recent\n");
+    writeFileSync(join(dir, "image.png"), "x");
+    writeFileSync(join(dir, "text.txt"), "x");
     const t = Date.parse("2026-01-01T10:00:00Z") / 1000;
     utimesSync(old, t, t);
     utimesSync(recent, t + 3600, t + 3600);
 
     const list = listNotes(dir);
-    expect(list.map((n) => n.title)).toEqual(["nova", "antiga"]);
+    expect(list.map((n) => n.title)).toEqual(["recent", "old"]);
     expect(list[0]!.path).toBe(recent);
     expect(list[0]!.mtime).toBeGreaterThan(list[1]!.mtime);
   });
@@ -43,27 +43,27 @@ describe("listNotes", () => {
 describe("createNote", () => {
   test("sanitizes the title, creates the folder and writes the header", () => {
     const dir = join(tempDir(), "sub", "notes");
-    const path = createNote('  Meu/Texto:  "teste"  <ok>  ', dir);
-    expect(path).toBe(join(dir, "MeuTexto teste ok.md"));
+    const path = createNote('  My/Text:  "test"  <ok>  ', dir);
+    expect(path).toBe(join(dir, "MyText test ok.md"));
     expect(existsSync(path)).toBe(true);
-    expect(readFileSync(path, "utf8")).toBe("# MeuTexto teste ok\n\n");
+    expect(readFileSync(path, "utf8")).toBe("# MyText test ok\n\n");
   });
 
   test("duplicate title adds a counter suffix", () => {
     const dir = tempDir();
-    const first = createNote("ideia", dir);
-    const second = createNote("ideia", dir);
-    const third = createNote("ideia", dir);
-    expect(first).toBe(join(dir, "ideia.md"));
-    expect(second).toBe(join(dir, "ideia 2.md"));
-    expect(third).toBe(join(dir, "ideia 3.md"));
-    expect(readFileSync(second, "utf8")).toBe("# ideia\n\n");
+    const first = createNote("idea", dir);
+    const second = createNote("idea", dir);
+    const third = createNote("idea", dir);
+    expect(first).toBe(join(dir, "idea.md"));
+    expect(second).toBe(join(dir, "idea 2.md"));
+    expect(third).toBe(join(dir, "idea 3.md"));
+    expect(readFileSync(second, "utf8")).toBe("# idea\n\n");
   });
 
   test("empty title after cleaning throws", () => {
     const dir = tempDir();
-    expect(() => createNote("  ///  ", dir)).toThrow("dê um título à nota");
-    expect(() => createNote("", dir)).toThrow("dê um título à nota");
+    expect(() => createNote("  ///  ", dir)).toThrow("give the note a title");
+    expect(() => createNote("", dir)).toThrow("give the note a title");
   });
 
   test("limits the name to 80 characters", () => {
@@ -76,17 +76,17 @@ describe("createNote", () => {
 });
 
 describe("notesDir", () => {
-  test("uses PHX_NOTAS_DIR when set and expands ~", () => {
-    const prev = process.env.PHX_NOTAS_DIR;
+  test("uses PHX_NOTES_DIR when set and expands ~", () => {
+    const prev = process.env.PHX_NOTES_DIR;
     try {
-      process.env.PHX_NOTAS_DIR = "/tmp/algunzinho";
-      expect(notesDir()).toBe("/tmp/algunzinho");
-      process.env.PHX_NOTAS_DIR = "~/notas-teste";
+      process.env.PHX_NOTES_DIR = "/tmp/somewhere";
+      expect(notesDir()).toBe("/tmp/somewhere");
+      process.env.PHX_NOTES_DIR = "~/notes-test";
       expect(notesDir()).not.toContain("~");
-      expect(notesDir().endsWith("/notas-teste")).toBe(true);
+      expect(notesDir().endsWith("/notes-test")).toBe(true);
     } finally {
-      if (prev === undefined) delete process.env.PHX_NOTAS_DIR;
-      else process.env.PHX_NOTAS_DIR = prev;
+      if (prev === undefined) delete process.env.PHX_NOTES_DIR;
+      else process.env.PHX_NOTES_DIR = prev;
     }
   });
 });
@@ -94,15 +94,15 @@ describe("notesDir", () => {
 describe("fixText", () => {
   test("returns the corrected text trimmed", async () => {
     const seen: string[] = [];
-    const out = await fixText("  ola mundo  ", async (texto) => {
-      seen.push(texto);
-      return "\n  Olá, mundo.  \n";
+    const out = await fixText("  helo world  ", async (text) => {
+      seen.push(text);
+      return "\n  Hello, world.  \n";
     });
-    expect(seen).toEqual(["  ola mundo  "]);
-    expect(out).toBe("Olá, mundo.");
+    expect(seen).toEqual(["  helo world  "]);
+    expect(out).toBe("Hello, world.");
   });
 
   test("empty output rejects", async () => {
-    await expect(fixText("texto", async () => "   \n")).rejects.toThrow();
+    await expect(fixText("text", async () => "   \n")).rejects.toThrow();
   });
 });

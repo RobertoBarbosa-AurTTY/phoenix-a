@@ -21,9 +21,9 @@ export function useAgents(core: AppCore, view: ViewState, sessions: Sessions) {
 
   /** Switches the agent (undefined = default concise style); applies from the next message. */
   const setAgent = (id: string | undefined) => {
-    if (tab.busy) return notice("espere a resposta terminar antes de trocar o agente");
+    if (tab.busy) return notice("wait for the answer to finish before switching agents");
     const agent = id ? loadAgents(tab.cwd).find((a) => a.id === id) : undefined;
-    if (id && !agent) return notice(`agente "${id}" não encontrado · /agentes lista os disponíveis`, "error");
+    if (id && !agent) return notice(`agent "${id}" not found · /agents lists the available ones`, "error");
     dispatch({ type: "set-agent", agent: agent?.id });
     // An agent that names a model brings it to this tab (other tabs keep theirs).
     if (agent?.model) dispatch({ type: "set-model", tabId: tab.id, model: agent.model });
@@ -32,8 +32,8 @@ export function useAgents(core: AppCore, view: ViewState, sessions: Sessions) {
     // prefix and lose whatever the provider had cached; keeping this session is the cheap path.
     const current = tab.blocks.length > 0;
     if (!current) sessions.restartIdleSessions();
-    const name = agent ? agent.name : "padrão (conciso)";
-    notice(`${I.agent} agente: ${name} · ${current ? "vale a partir de uma nova conversa (/nova)" : "vale a partir da próxima mensagem"}`);
+    const name = agent ? agent.name : "default (concise)";
+    notice(`${I.agent} agent: ${name} · ${current ? "applies from a new conversation (/new)" : "applies from the next message"}`);
   };
 
   /** Opens the picker on the agent in use. */

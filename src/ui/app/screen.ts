@@ -72,24 +72,24 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   const marking = focus === "chat" && view.selectedTool?.startsWith("msg:");
   const who = model === "deepclaude-pro" ? "DeepClaude Pro" : model === "deepclaude-flash" ? "DeepClaude Flash" : isDeepseekModel(model) ? "DeepSeek" : isFreeModel(model) ? "DeepSeek Free" : "Claude";
   const placeholder = codeEdit
-    ? "editando código no balão acima · ctrl+s salva · esc cancela"
+    ? "editing code in the bubble above · ctrl+s saves · esc cancels"
     : tab.permission
-      ? "responda o pedido acima: s / S / n / e"
+      ? "answer the request above: y / Y / n / e"
       : quoted
-        ? "dúvida sobre a mensagem marcada…"
+        ? "question about the marked message…"
         : marking
-          ? "r responde a mensagem marcada · ⏎ também · esc volta"
+          ? "r replies to the marked message · ⏎ too · esc goes back"
           : tab.busy
-            ? "pode escrever: a mensagem entra na fila"
+            ? "keep typing: the message will be queued"
             : aside
-              ? "dúvida à parte · sai ao voltar para contexto"
-              : `pergunte algo ao ${who}…`;
+              ? "side question · dropped when back in context"
+              : `ask ${who} something…`;
   const inputBox = inputRows(
     {
       editor,
       focused: focus === "input" && !overlay && !tab.permission,
       placeholder,
-      hint: hint(t, [["@", "arquivo"], ["/", "comando"], ["!", "shell"], ["⇧⏎", "nova linha"], ["esc", quoted ? "tira a resposta" : "cancelar"]]),
+      hint: hint(t, [["@", "file"], ["/", "command"], ["!", "shell"], ["⇧⏎", "new line"], ["esc", quoted ? "drop the reply" : "cancel"]]),
       maxLines: 6,
       corner: contextCorner(aside, t),
       border: aside ? t.yellow : undefined,
@@ -108,11 +108,11 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
             { text: "  " },
             ...pending.flatMap((img, i): Seg[] => [
               { text: ` ${I.image} `, fg: t.accent, bg: t.toolBg },
-              { text: `imagem ${i + 1} · ${img.width}×${img.height} · ${humanBytes(img.bytes)} `, fg: t.text, bg: t.toolBg },
+              { text: `image ${i + 1} · ${img.width}×${img.height} · ${humanBytes(img.bytes)} `, fg: t.text, bg: t.toolBg },
               { text: `${I.close} `, fg: t.red, bg: t.toolBg, action: `rmimg:${i}` },
               { text: "  " },
             ]),
-            { text: "⌫ remove a última", fg: t.dim },
+            { text: "⌫ removes the last one", fg: t.dim },
           ],
           bg: t.bg,
         },
@@ -194,7 +194,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
     visible = layout.rows.slice(chatStart, chatStart + chatH);
     if (clampedScroll > 0 && visible.length === chatH) {
       visible[visible.length - 1] = {
-        segs: [{ text: `↓ ${clampedScroll} linhas abaixo · clique, End ou esc volta ao fim`, fg: t.accent, bold: true }],
+        segs: [{ text: `↓ ${clampedScroll} lines below · click, End or esc goes to the end`, fg: t.accent, bold: true }],
         action: "bottom",
       };
     }

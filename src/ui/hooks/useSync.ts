@@ -27,7 +27,7 @@ const LOCAL_CHECK = 20_000;
 const pick = (s: AppState): SyncedSettings => Object.fromEntries(SYNCED_SETTINGS.map((k) => [k, s[k]]));
 
 /** Settings that restart idle sessions when they change (they go into the backend's arguments). */
-const LABEL: Record<string, string> = { theme: "tema", defaultModel: "modelo padrão", effort: "esforço", details: "detalhes", agent: "agente", redact: "filtro", tickets: "tickets", prune: "economia" };
+const LABEL: Record<string, string> = { theme: "theme", defaultModel: "default model", effort: "effort", details: "details", agent: "agent", redact: "filter", tickets: "tickets", prune: "economy" };
 
 const SESSION_KEYS = new Set(["effort", "agent", "redact", "tickets", "prune"]);
 
@@ -46,7 +46,7 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
   async function sync(manual = false) {
     if (!syncConfigured()) {
       setStatus("off");
-      if (manual) notice("sync desligado: falta o arquivo ~/.config/phoenix-a/neon.url com a string de conexão do Neon", "error");
+      if (manual) notice("sync off: missing ~/.config/phoenix-a/neon.url with the Neon connection string", "error");
       return;
     }
     if (running.current) {
@@ -69,32 +69,32 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
         dispatch({ type: "apply-synced", settings: s });
         if (settings.some((k) => SESSION_KEYS.has(k))) d.sessions.restartIdleSessions();
       }
-      if (r.pulled.agentes) d.agents.reloadAgents();
+      if (r.pulled.agents) d.agents.reloadAgents();
       if (r.free) applySyncedFree(r.free.day, r.free.mine, r.free.others);
-      if (r.pulled.orquestracao) d.flows.reloadFlows();
+      if (r.pulled.flows) d.flows.reloadFlows();
       if (r.pulled.tickets) d.tickets.reloadTickets();
-      const pulled = r.pulled.agentes + r.pulled.orquestracao + r.pulled.tickets + (r.secrets?.pulled ?? 0);
+      const pulled = r.pulled.agents + r.pulled.flows + r.pulled.tickets + (r.secrets?.pulled ?? 0);
       const peer = engine().info().peer?.machine;
       if (settings.length || pulled) {
         const what = [
-          settings.length ? `configuração (${settings.map((k) => LABEL[k] ?? k).join(", ")})` : "",
-          r.pulled.agentes ? `${r.pulled.agentes} agente(s)` : "",
-          r.pulled.orquestracao ? `${r.pulled.orquestracao} orquestração(ões)` : "",
+          settings.length ? `settings (${settings.map((k) => LABEL[k] ?? k).join(", ")})` : "",
+          r.pulled.agents ? `${r.pulled.agents} agent(s)` : "",
+          r.pulled.flows ? `${r.pulled.flows} flow(s)` : "",
           r.pulled.tickets ? `${r.pulled.tickets} ticket(s)` : "",
-          r.secrets?.pulled ? `${r.secrets.pulled} chave(s) de API` : "",
+          r.secrets?.pulled ? `${r.secrets.pulled} API key(s)` : "",
         ].filter(Boolean);
-        notice(`⟳ veio${peer ? ` de ${peer}` : ""}: ${what.join(", ")}`);
+        notice(`⟳ received${peer ? ` from ${peer}` : ""}: ${what.join(", ")}`);
       }
       if (r.secrets?.failed.length) {
-        notice(`⟳ não consegui abrir ${r.secrets.failed.join(", ")} do banco: use o mesmo neon.url dos outros computadores`, "error");
+        notice(`⟳ could not open ${r.secrets.failed.join(", ")} from the database: use the same neon.url as your other computers`, "error");
       }
-      for (const c of r.conflicts) notice(`⟳ conflito: as duas versões foram mantidas; a outra está em ${c}`, "error");
+      for (const c of r.conflicts) notice(`⟳ conflict: both versions were kept; the other one is in ${c}`, "error");
       if (manual) notice(statusText(r.pushed));
     } catch (err) {
       const msg = (err as Error).message || String(err);
       setError(msg);
       setStatus("error");
-      if (manual) notice(`⟳ não consegui sincronizar: ${msg} (sigo com os arquivos locais)`, "error");
+      if (manual) notice(`⟳ could not sync: ${msg} (keeping the local files)`, "error");
     } finally {
       running.current = false;
       if (again.current) {
@@ -106,28 +106,28 @@ export function useSync(core: AppCore, view: ViewState, deps: { sessions: Sessio
 
   const ago = (iso: string) => {
     const r = relativeTime(Date.parse(iso));
-    return r.endsWith("min") ? `há ${r}` : r;
+    return r.endsWith("min") ? `${r} ago` : r;
   };
 
   const statusText = (pushed?: number) => {
     const info = engine().info();
-    const parts = [`⟳ este computador: ${info.machine}${engine().machineNamed() ? "" : " (nome do sistema; /sync nome trabalho muda)"}`];
-    if (pushed) parts.push(`${pushed} alteração(ões) enviada(s)`);
-    if (info.lastSync) parts.push(`último sync ${ago(info.lastSync)}`);
-    if (info.peer) parts.push(`última alteração de outro PC: ${info.peer.machine} ${ago(info.peer.at)}`);
+    const parts = [`⟳ this computer: ${info.machine}${engine().machineNamed() ? "" : " (system name; /sync name work changes it)"}`];
+    if (pushed) parts.push(`${pushed} change(s) sent`);
+    if (info.lastSync) parts.push(`last sync ${ago(info.lastSync)}`);
+    if (info.peer) parts.push(`last change from another PC: ${info.peer.machine} ${ago(info.peer.at)}`);
     return parts.join(" · ");
   };
 
-  /** /sync [nome <x>] */
+  /** /sync [name <x>] */
   function syncCommand(arg: string) {
-    const m = arg.match(/^nome\s+(.+)$/);
+    const m = arg.match(/^name\s+(.+)$/);
     if (m) {
       const err = engine().setMachineName(m[1]!);
-      if (err) return notice(`nome inválido: ${err}`, "error");
-      notice(`⟳ este computador agora se chama "${engine().info().machine}" no sync`);
+      if (err) return notice(`invalid name: ${err}`, "error");
+      notice(`⟳ this computer is now called "${engine().info().machine}" in sync`);
       return void sync();
     }
-    if (arg) return notice("use: /sync (sincroniza agora) · /sync nome <trabalho|pessoal|facul>", "error");
+    if (arg) return notice("usage: /sync (sync now) · /sync name <work|personal|school>", "error");
     void sync(true);
   }
 

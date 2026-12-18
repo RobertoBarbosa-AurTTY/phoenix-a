@@ -24,10 +24,10 @@ export function modelsRows(index: number, ctx: OverlayContext): Row[] {
     body.push({ segs: [{ text: " " }, { text, fg: sel ? t.bg : current ? t.green : t.text, bg: sel ? t.accent : undefined, bold: sel, action: `modelpick:${i}` }] });
   });
   const other = MODEL_CHOICES.length;
-  const otherText = `${!known && tabModel ? "●" : " "} outro… ${!known && tabModel ? `(${tabModel})` : "digite o nome (ex.: claude-opus-5-5)"}`.slice(0, inner - 2).padEnd(inner - 2);
+  const otherText = `${!known && tabModel ? "●" : " "} other… ${!known && tabModel ? `(${tabModel})` : "type the name (e.g. claude-opus-5-5)"}`.slice(0, inner - 2).padEnd(inner - 2);
   body.push(blankRow());
   body.push({ segs: [{ text: " " }, { text: otherText, fg: index === other ? t.bg : t.dim, bg: index === other ? t.accent : undefined, action: `modelpick:${other}` }] });
   body.push(blankRow());
-  body.push(...paragraph("Vale só para esta aba, a partir da próxima mensagem. ↑↓ escolhe · ⏎ usa · esc fecha", inner, t.dim));
-  return boxRows("modelo desta aba", body, chatOuterW, t, boxW);
+  body.push(...paragraph("Applies to this tab only, from the next message. ↑↓ choose · ⏎ use · esc close", inner, t.dim));
+  return boxRows("model for this tab", body, chatOuterW, t, boxW);
 }

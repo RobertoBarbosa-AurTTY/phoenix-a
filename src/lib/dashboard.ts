@@ -3,12 +3,12 @@
  *
  * Sources (this machine only):
  * - usage.jsonl (lib/usage.ts): one line per answer of the Phoenix tabs (claude, deepseek, free).
- * - ~/.cache/deepseek/uso.jsonl (mcp/deepseek.ts): one line per call of the MCP, keys A/B (free)
- *   and "pago" (delegar_codigo). Older lines have no tokens; they count as calls only.
+ * - ~/.cache/deepseek/usage.jsonl (mcp/deepseek.ts): one line per call of the MCP, keys A/B (free)
+ *   and "paid" (delegate_code). Older lines have no tokens; they count as calls only.
  * - free-quota.json (lib/freeQuota.ts): requests of the `free` tabs on key A, per UTC day.
- * - ~/.cache/deepseek/delegacoes.jsonl (lib/delegations.ts): the lifecycle of each delegar_codigo patch.
+ * - ~/.cache/deepseek/delegations.jsonl (lib/delegations.ts): the lifecycle of each delegate_code patch.
  *
- * "Economia" prices the DeepSeek and free tokens as if Claude Opus 5.5 had done the work
+ * "Economy" prices the DeepSeek and free tokens as if Claude Opus 5.5 had done the work
  * through the API, minus what DeepSeek really charged. Claude itself is billed by the plan;
  * its API-equivalent price is shown only for comparison.
  */
@@ -20,7 +20,7 @@ import { FREE_DAILY_LIMIT, freeQuota, freeResetLabel, utcDay } from "./freeQuota
 import { readUsage } from "./usage.js";
 import type { UsageRow } from "./syncStore.js";
 
-export const mcpUsageFile = join(homedir(), ".cache", "deepseek", "uso.jsonl");
+export const mcpUsageFile = join(homedir(), ".cache", "deepseek", "usage.jsonl");
 
 /** Claude API prices in USD per million tokens (input, output, cache read). */
 const CLAUDE_PRICES = {
@@ -44,14 +44,14 @@ const claudeCost = (t: Tokens, model = "opus") => {
 };
 
 export interface McpLine {
-  em: string;
-  chave: "A" | "B" | "pago";
+  at: string;
+  key: "A" | "B" | "paid";
   status?: number;
-  modelo?: string;
+  model?: string;
   tokens_in?: number;
   tokens_out?: number;
   cache_read?: number;
-  custo?: number;
+  cost?: number;
 }
 
 export interface DashboardLine {
@@ -74,8 +74,8 @@ export interface Dashboard {
   /** DeepSeek + free priced as Claude Opus, minus what DeepSeek charged. */
   savedUsd: number;
   freeReset: string;
-  /** Scorecard of delegar_codigo: today and the last 30 days (a single day is too small a sample). */
-  delegacoes: { hoje: DelegationSummary; dias30: DelegationSummary };
+  /** Scorecard of delegate_code: today and the last 30 days (a single day is too small a sample). */
+  delegations: { today: DelegationSummary; last30Days: DelegationSummary };
 }
 
 export function readMcpUsage(file = mcpUsageFile): McpLine[] {
@@ -100,14 +100,14 @@ export function readMcpUsage(file = mcpUsageFile): McpLine[] {
 const localDayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** Pure: tests feed rows directly. `freeTabsUtc` is the key-A count of the free tabs for the UTC day. */
-export function buildDashboard(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: number, now = new Date(), delegacoes: DelegationEvent[] = []): Dashboard {
+export function buildDashboard(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: number, now = new Date(), delegations: DelegationEvent[] = []): Dashboard {
   const today = localDayKey(now);
   const todayUtc = utcDay(now);
   const isToday = (iso: string) => localDayKey(new Date(iso)) === today;
 
   const blank = (label: string, paid: number | null): DashboardLine => ({ label, calls: 0, tokens: 0, paid, claudeEquiv: 0 });
-  const claude = blank("Claude (plano)", null);
-  const deepseek = blank("DeepSeek pago", 0);
+  const claude = blank("Claude (plan)", null);
+  const deepseek = blank("DeepSeek paid", 0);
   const freeA = blank("Free A", 0);
   const freeB = blank("Free B", 0);
 
@@ -125,16 +125,16 @@ export function buildDashboard(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: nu
   let mcpA = 0;
   let mcpB = 0;
   for (const m of mcp) {
-    if (m.chave === "A" && m.em.startsWith(todayUtc)) mcpA++;
-    if (m.chave === "B" && m.em.startsWith(todayUtc)) mcpB++;
-    if (!isToday(m.em)) continue;
-    const line = m.chave === "pago" ? deepseek : m.chave === "A" ? freeA : m.chave === "B" ? freeB : undefined;
+    if (m.key === "A" && m.at.startsWith(todayUtc)) mcpA++;
+    if (m.key === "B" && m.at.startsWith(todayUtc)) mcpB++;
+    if (!isToday(m.at)) continue;
+    const line = m.key === "paid" ? deepseek : m.key === "A" ? freeA : m.key === "B" ? freeB : undefined;
     if (!line) continue;
     const t = { in: m.tokens_in ?? 0, out: m.tokens_out ?? 0, hit: m.cache_read ?? 0 };
     line.calls++;
     line.tokens += t.in + t.out + t.hit;
     line.claudeEquiv += claudeCost(t);
-    if (m.chave === "pago") deepseek.paid! += m.custo ?? 0;
+    if (m.key === "paid") deepseek.paid! += m.cost ?? 0;
   }
   freeA.quota = { used: freeTabsUtc + mcpA, limit: FREE_DAILY_LIMIT };
   freeB.quota = { used: mcpB, limit: FREE_DAILY_LIMIT };
@@ -151,7 +151,7 @@ export function buildDashboard(rows: UsageRow[], mcp: McpLine[], freeTabsUtc: nu
     paidUsd,
     savedUsd,
     freeReset: freeResetLabel(now),
-    delegacoes: { hoje: summarizeDelegations(delegacoes, startOfToday), dias30: summarizeDelegations(delegacoes, since30) },
+    delegations: { today: summarizeDelegations(delegations, startOfToday), last30Days: summarizeDelegations(delegations, since30) },
   };
 }
 

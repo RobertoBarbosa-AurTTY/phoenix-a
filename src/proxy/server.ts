@@ -221,10 +221,10 @@ export function startProxy(opts: ProxyOptions): ProxyHandle {
         try {
           body = await req.json();
         } catch {
-          return json({ error: "corpo JSON inválido" }, 400);
+          return json({ error: "invalid JSON body" }, 400);
         }
         const next = body?.mode ?? (typeof body?.prune === "boolean" ? (body.prune ? "prune" : "monitor") : undefined);
-        if (next !== "monitor" && next !== "auto" && next !== "prune") return json({ error: "mode deve ser monitor, auto ou prune" }, 400);
+        if (next !== "monitor" && next !== "auto" && next !== "prune") return json({ error: "mode must be monitor, auto or prune" }, 400);
         mode = next;
         autoPrune = false;
         return json(next === "auto" ? { mode, pruning: autoPrune } : { mode });

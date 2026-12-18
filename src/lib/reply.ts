@@ -8,17 +8,16 @@
  */
 import type { Block, ReplyRef } from "../state/types.js";
 
-const MARK_BEFORE = "[A dúvida abaixo é sobre esta mensagem específica do histórico (de ";
-const MARK_AFTER = "), e não sobre as mensagens posteriores:]";
+const MARK_BEFORE = "[The question below is about this specific message from the history (by ";
+const MARK_AFTER = "), not about the later messages:]";
 
 const PEELED =
-  /^\[A dúvida abaixo é sobre esta mensagem específica do histórico \(de ([^)\n]*)\), e não sobre as mensagens posteriores:\]\n> ([^\n]*)\n\n([\s\S]*)$/;
-
+  /^\[The question below is about this specific message from the history \(by ([^)\n]*)\), not about the later messages:\]\n> ([^\n]*)\n\n([\s\S]*)$/;
 /** One plain line, capped, identifying a message among the others in the thread. */
 export function excerptOf(text: string, max = 200): string {
   const plain = text
     .replace(/```[^\n]*\n?|```/g, " ")
-    .replace(/!\[[^\]]*]\([^)]*\)/g, " [imagem] ")
+    .replace(/!\[[^\]]*]\([^)]*\)/g, " [image] ")
     .replace(/\[([^\]]*)]\([^)]*\)/g, "$1")
     .replace(/[#*_`~>]/g, "")
     .replace(/\s+/g, " ")
@@ -31,9 +30,9 @@ export function excerptOf(text: string, max = 200): string {
 /** The quote for a user or assistant message; undefined when there is nothing to point at. */
 export function replyFromBlock(block: Block): ReplyRef | undefined {
   if (block.kind === "user") {
-    const excerpt = excerptOf(block.text) || (block.images?.length ? "[imagem]" : "");
+    const excerpt = excerptOf(block.text) || (block.images?.length ? "[image]" : "");
     if (!excerpt) return undefined;
-    return { blockId: block.id, author: "você", excerpt };
+    return { blockId: block.id, author: "you", excerpt };
   }
   if (block.kind === "text") {
     const excerpt = excerptOf(block.text);

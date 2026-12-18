@@ -7,6 +7,8 @@ import { render } from "ink";
 import { mouseFilteredStdin, term } from "./lib/terminal.js";
 import { expandHome, loadConfig } from "./lib/system.js";
 import { seedAgents } from "./lib/agents.js";
+import { defaultLocalEnv, migrateLocal } from "./lib/migrate.js";
+import { ticketsDir } from "./lib/tickets.js";
 import { freeQuota } from "./lib/freeQuota.js";
 import { seedFlows } from "./lib/flows.js";
 import { restartPhx, restartRequested } from "./lib/restart.js";
@@ -17,28 +19,29 @@ import { App } from "./ui/App.js";
 
 const arg = process.argv[2];
 if (arg === "-h" || arg === "--help") {
-  console.log("uso: phx [diretório]\n\nPhoenix A: chat de terminal para o Claude Code e o DeepSeek. F1 dentro do app mostra os atalhos.");
+  console.log("usage: phx [directory]\n\nPhoenix A: terminal chat for Claude Code and DeepSeek. F1 inside the app shows the shortcuts.");
   process.exit(0);
 }
 
 try {
   execFileSync("claude", ["--version"], { stdio: "ignore" });
 } catch {
-  console.error("phx: o comando `claude` (Claude Code) não foi encontrado no PATH.");
+  console.error("phx: the `claude` command (Claude Code) was not found in PATH.");
   process.exit(1);
 }
 
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
-  console.error("phx: precisa rodar num terminal interativo.");
+  console.error("phx: must run in an interactive terminal.");
   process.exit(1);
 }
 
 const cwd = resolve(expandHome(arg ?? process.cwd()));
 if (!existsSync(cwd) || !statSync(cwd).isDirectory()) {
-  console.error(`phx: não é um diretório: ${cwd}`);
+  console.error(`phx: not a directory: ${cwd}`);
   process.exit(1);
 }
 
+migrateLocal(defaultLocalEnv(ticketsDir()));
 const config = await loadConfig();
 seedAgents();
 seedFlows();

@@ -37,8 +37,8 @@ export function levelOf(text: string, prev?: Level): Level {
 export class LogStream {
   lines: LogLine[] = [];
   live = false;
-  /** Opened by /teste: the panel shows the score and a "corrigir" button. */
-  testes = false;
+  /** Opened by /test: the panel shows the score and a "fix" button. */
+  tests = false;
   private proc?: ChildProcess;
   private partial = "";
   private timer?: ReturnType<typeof setTimeout>;
@@ -64,7 +64,7 @@ export class LogStream {
     proc.on("close", (code) => {
       this.live = false;
       if (this.partial) this.push("\n");
-      this.push(`[logs] terminou (código ${code ?? "?"})\n`);
+      this.push(`[logs] exited (code ${code ?? "?"})\n`);
     });
   }
 

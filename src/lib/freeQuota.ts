@@ -36,7 +36,7 @@ export function utcDay(now = new Date()): string {
 /** Local clock time of the next UTC midnight, which is when SandBase resets the cap. */
 export function freeResetLabel(now = new Date()): string {
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
-  return next.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return next.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 type Listener = (q: FreeQuota) => void;

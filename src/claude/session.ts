@@ -30,7 +30,7 @@ export interface SessionOptions {
   tickets?: boolean;
   /** Start the deepseek MCP (mcp/deepseek.ts), through which the orchestrator hands work to DeepSeek. */
   deepseekMcp?: boolean;
-  /** Deny delegar_codigo and aplicar_delegacao: a work project, whose code must not go out unmasked. */
+  /** Deny delegate_code and apply_delegation: a work project, whose code must not go out unmasked. */
   noCodeDelegation?: boolean;
   /** Deny the Agent and Task tools, so this session cannot spawn a subagent. */
   noSubagents?: boolean;
@@ -39,7 +39,7 @@ export interface SessionOptions {
 }
 
 const TICKETS_SERVER = fileURLToPath(new URL("../mcp/tickets.ts", import.meta.url));
-const TICKET_TOOLS = ["ticket_abrir", "ticket_status", "ticket_listar"].map((t) => `mcp__tickets__${t}`);
+const TICKET_TOOLS = ["ticket_open", "ticket_status", "ticket_list"].map((t) => `mcp__tickets__${t}`);
 
 export type PermissionDecision =
   | { behavior: "allow"; updatedInput: Record<string, unknown> }
@@ -155,7 +155,7 @@ export class ClaudeSession {
     const denied: string[] = [];
     if (this.options.protectSecrets) denied.push("Read(./.env)", "Read(./.env.*)", "Read(**/.env)", "Read(**/.env.*)");
     if (this.options.noSubagents) denied.push("Agent", "Task");
-    if (deepseek && this.options.noCodeDelegation) denied.push("mcp__deepseek__delegar_codigo", "mcp__deepseek__aplicar_delegacao");
+    if (deepseek && this.options.noCodeDelegation) denied.push("mcp__deepseek__delegate_code", "mcp__deepseek__apply_delegation");
     if (denied.length) args.push("--disallowedTools", ...denied);
 
     const proc = spawn("claude", args, { cwd, stdio: ["pipe", "pipe", "pipe"], env: this.options.env ?? process.env });
@@ -175,7 +175,7 @@ export class ClaudeSession {
     proc.stdin.on("error", () => {});
     proc.on("error", (err) => {
       if (this.proc === proc) this.proc = undefined;
-      this.emit({ type: "exit", code: null, error: `não foi possível iniciar o claude: ${err.message}` });
+      this.emit({ type: "exit", code: null, error: `could not start claude: ${err.message}` });
     });
     proc.on("exit", (code) => {
       const wasCurrent = this.proc === proc;

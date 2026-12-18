@@ -22,13 +22,13 @@ export function useViewState() {
   const history = useRef<string[]>([]);
   const historyPos = useRef(-1);
   /** Images pasted with ctrl+v, per tab id, sent with the next message. */
-  /** Long pastes folded to a marker in the input (`[colado #1 · 54 linhas]` → full text), expanded on send. */
+  /** Long pastes folded to a marker in the input (`[pasted #1 · 54 lines]` → full text), expanded on send. */
   const pastes = useRef(new Map<string, string>());
   const [attachments, setAttachments] = useState<Record<string, ImageAttachment[]>>({});
   /** Message the next send replies to, per tab id. Cleared on send. */
   const [replyTo, setReplyTo] = useState<Record<string, ReplyRef | undefined>>({});
   const clearReply = (tabId: string) => setReplyTo((r) => (r[tabId] ? { ...r, [tabId]: undefined } : r));
-  /** Composer on "fora": the next message is a side question and will not stay in the session. */
+  /** Composer on "aside": the next message is a side question and will not stay in the session. */
   const [asideOn, setAsideOn] = useState<Record<string, boolean>>({});
   const toggleAside = (tabId: string) => setAsideOn((a) => ({ ...a, [tabId]: !a[tabId] }));
   const clearAside = (tabId: string) => setAsideOn((a) => (a[tabId] ? { ...a, [tabId]: false } : a));

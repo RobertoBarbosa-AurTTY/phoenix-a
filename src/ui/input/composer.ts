@@ -49,12 +49,12 @@ export function submit(ctl: Ctl, current: ed.Editor = ctl.view.editor) {
   sessions.send(tab, text, images, reply, aside, shown);
 }
 
-/** Pastes into the input; a long text becomes a `[colado #n · N linhas]` marker, like Claude Code. */
+/** Pastes into the input; a long text becomes a `[pasted #n · N lines]` marker, like Claude Code. */
 export function pasteText(ctl: Ctl, text: string) {
   const { view } = ctl;
   const lines = text.split("\n").length;
   if (lines <= 10 && text.length <= 1000) return view.setEditor((e) => ed.insert(e, text));
-  const tag = `[colado #${view.pastes.current.size + 1} · ${lines} linhas]`;
+  const tag = `[pasted #${view.pastes.current.size + 1} · ${lines} lines]`;
   view.pastes.current.set(tag, text);
   view.setEditor((e) => ed.insert(e, tag));
 }
@@ -71,7 +71,7 @@ export async function pasteFromClipboard(ctl: Ctl) {
   }
   const text = normalizeNewlines(await clipboardText());
   if (text) pasteText(ctl, text);
-  else core.notice("área de transferência vazia ou indisponível · instale wl-clipboard (Wayland) ou xclip (X11)", "error");
+  else core.notice("clipboard empty or unavailable · install wl-clipboard (Wayland) or xclip (X11)", "error");
 }
 
 /** Replaces the token under the cursor with the highlighted suggestion; false if nothing changed. */

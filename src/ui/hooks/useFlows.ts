@@ -1,5 +1,5 @@
 /**
- * Orchestration ("orquestração"): flows defined in .md files that run after a
+ * Flows: flows defined in .md files that run after a
  * trigger (a ticket opened/finished/cancelled) or by hand.
  *
  * A triggered flow first shows an "ask" card in the chat; ▶ runs its steps in
@@ -68,16 +68,16 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
     pendingTriggers.current.delete(tabId);
     for (const block of list) dispatch({ type: "add-flow", tabId, block });
     const target = findTab(tabId);
-    if (target) notify(`Phoenix A · ${target.name}`, `Orquestração aguardando: ${list.map((b) => b.name).join(", ")}`);
+    if (target) notify(`Phoenix A · ${target.name}`, `Flow waiting: ${list.map((b) => b.name).join(", ")}`);
   }
 
   // A ticket changed through Claude's tickets MCP: fire the flows on that trigger.
   listeners.current.ticketEvent = (tabId, text) => {
-    const m = text.match(/^ticket #(\d+) (aberto|→ (finalizado|cancelado|pendente))/);
+    const m = text.match(/^ticket #(\d+) (opened|→ (done|cancelled|open))/);
     if (!m) return;
     const id = Number(m[1]);
-    const status = m[3] ?? "aberto";
-    if (status === "pendente") return;
+    const status = m[3] ?? "opened";
+    if (status === "open") return;
     const ticket = listTickets().find((x) => x.id === id);
     raiseTrigger(tabId, `ticket-${status}` as FlowTrigger, ticket ? { id, title: ticket.title } : { id, title: "" });
   };
@@ -101,8 +101,8 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
     const target = findTab(tabId);
     const b = flowBlock(tabId, id);
     if (!target || !b) return;
-    if (target.busy) return notice("espere a resposta terminar para rodar a orquestração");
-    if (flowRunning.current.has(tabId)) return notice("já há uma orquestração rodando nesta aba");
+    if (target.busy) return notice("wait for the answer to finish before running the flow");
+    if (flowRunning.current.has(tabId)) return notice("a flow is already running in this tab");
     flowRunning.current.add(tabId);
     const steps = b.steps.map((st) => (st.status === "ok" ? st : { ...st, status: "pending" as const, output: undefined }));
     const patch = (p: Partial<FlowBlock>) => dispatch({ type: "patch-flow", tabId, id, patch: p });
@@ -111,7 +111,7 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
       patch({ steps: [...steps] });
     };
     patch({ state: "running", steps: [...steps] });
-    const tag = `orquestração "${b.name}"${b.ticket ? ` · ticket #${b.ticket.id}${b.ticket.title ? ` ${b.ticket.title}` : ""}` : ""}`;
+    const tag = `flow "${b.name}"${b.ticket ? ` · ticket #${b.ticket.id}${b.ticket.title ? ` ${b.ticket.title}` : ""}` : ""}`;
     try {
       let i = steps.findIndex((st) => st.status !== "ok");
       while (i >= 0 && i < steps.length) {
@@ -128,7 +128,7 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
             if (fresh) {
               send(
                 fresh,
-                `[${tag}] o passo \`$ ${step.text}\` falhou (código ${exitCode}). Corrija a causa e não rode os passos seguintes; eu rodo a orquestração de novo depois.\n\`\`\`\n${tail.slice(-3000)}\n\`\`\``,
+                `[${tag}] step \`$ ${step.text}\` failed (exit code ${exitCode}). Fix the cause and do not run the next steps; I will run the flow again afterwards.\n\`\`\`\n${tail.slice(-3000)}\n\`\`\``,
               );
             }
             return;
@@ -145,7 +145,7 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
         const fresh = findTab(tabId);
         if (!fresh) return;
         const done = new Promise<boolean>((resolve) => turnWaiters.current.set(tabId, resolve));
-        send(fresh, `[${tag} · passo${j - i > 1 ? "s" : ""} ${i + 1}${j - i > 1 ? `–${j}` : ""} de ${steps.length}]\n${list}\nFaça só isso e responda em uma linha. Se não for possível, diga por quê.`);
+        send(fresh, `[${tag} · step${j - i > 1 ? "s" : ""} ${i + 1}${j - i > 1 ? `–${j}` : ""} of ${steps.length}]\n${list}\nDo only that and answer in one line. If it is not possible, say why.`);
         const ok = await done;
         for (let k = i; k < j; k++) setStep(k, { status: ok ? "ok" : "fail" });
         if (!ok) {
@@ -155,24 +155,24 @@ export function useFlows(core: AppCore, view: ViewState, sessions: Sessions, lis
         i = j;
       }
       patch({ state: "done" });
-      notice(`${I.check} orquestração "${b.name}" concluída`);
+      notice(`${I.check} flow "${b.name}" finished`);
     } finally {
       flowRunning.current.delete(tabId);
     }
   }
 
-  /** The "pular" button on an ask card. */
+  /** The "skip" button on an ask card. */
   const skipFlow = (tabId: string, id: string) => {
     const b = flowBlock(tabId, id);
     if (!b) return;
     dispatch({ type: "patch-flow", tabId, id, patch: { state: "skipped", steps: b.steps.map((st) => (st.status === "ok" ? st : { ...st, status: "skipped" })) } });
   };
 
-  /** /orquestracao <id>, or ⏎ in the list: a manual run starts right away. */
+  /** /flows <id>, or ⏎ in the list: a manual run starts right away. */
   const runFlowNow = (f: Flow) => {
-    if (tab.busy) return notice("espere a resposta terminar para rodar a orquestração");
-    if (!flowRunsOn(f, machineName())) return notice(`"${f.name}" só roda em: ${f.machines.join(", ")} (este computador é "${machineName()}" · /sync nome muda)`, "error");
-    if (!f.steps.length) return notice(`"${f.name}" não tem passos${f.trigger === "sempre" ? ": é uma regra que vale sempre, vai no prompt de todo agente" : ""}`);
+    if (tab.busy) return notice("wait for the answer to finish before running the flow");
+    if (!flowRunsOn(f, machineName())) return notice(`"${f.name}" only runs on: ${f.machines.join(", ")} (this computer is "${machineName()}" · /sync name changes it)`, "error");
+    if (!f.steps.length) return notice(`"${f.name}" has no steps${f.trigger === "always" ? ": it is an always-on rule, it goes in every agent's prompt" : ""}`);
     dispatch({ type: "add-flow", tabId: tab.id, block: { ...flowCard(f, "manual"), state: "running" } });
     // The block id is assigned by the reducer; run it once it is in the state.
     setTimeout(() => {

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <sub>Unofficial community project, not affiliated with or endorsed by Anthropic. The interface text is in Portuguese.</sub>
+  <sub>Unofficial community project, not affiliated with or endorsed by Anthropic.</sub>
 </p>
 
 <p align="center">
@@ -35,6 +35,7 @@
 - [Keys and commands](#keys-and-commands)
 - [Configuration](#configuration)
 - [Another machine](#another-machine)
+- [Upgrading from the Portuguese version](#upgrading-from-the-portuguese-version)
 - [Troubleshooting](#troubleshooting)
 - [How it works](#how-it-works)
 - [Project structure](#project-structure)
@@ -103,11 +104,11 @@ chmod +x ~/.local/bin/phx
 
 Every code change Claude proposes or makes can be corrected in place.
 
-- **Before it applies:** press `e` on the permission prompt, or click `✎ editar antes de aplicar`.
+- **Before it applies:** press `e` on the permission prompt, or click `✎ edit before applying`.
   `ctrl+s` saves and allows, and Claude is told about your version.
-- **After it applied:** expand the actions and click `✎ editar` on the diff. Saving rewrites that
+- **After it applied:** expand the actions and click `✎ edit` on the diff. Saving rewrites that
   part of the file, and only if it did not change since.
-- **Code blocks in answers:** click `✎ editar`. The block is marked "editado por você", and your
+- **Code blocks in answers:** click `✎ edit`. The block is marked "edited by you", and your
   version goes to Claude with your next message.
 
 The editor has line numbers, syntax highlighting and auto-indent; `tab` indents and a click places
@@ -117,7 +118,7 @@ the cursor.
 
 ### Undo a turn
 
-Files are snapshotted around each `Edit`/`Write`. `↶ desfazer` on a Claude turn restores them,
+Files are snapshotted around each `Edit`/`Write`. `↶ undo` on a Claude turn restores them,
 newest first, and Claude is told the files went back.
 
 - A file that changed again since the edit is left alone, and you are told.
@@ -127,32 +128,32 @@ newest first, and Claude is told the files went back.
 
 ### Custom agents
 
-Pick how Claude works with you: click the `◎ padrão ▾` button in the status bar, press `ctrl+g` or
-type `/agentes`. Three agents come ready, and you can add your own:
+Pick how Claude works with you: click the `◎ default ▾` button in the status bar, press `ctrl+g` or
+type `/agents`. Three agents come ready, and you can add your own:
 
 | Agent | Behaviour |
 |---|---|
-| **Foco** | does exactly what was asked, one task at a time, one-line summary at the end |
-| **Analítico** | investigates first: symptom, hypotheses, evidence, root cause and trade-offs; no edits without your OK |
+| **Focus** | does exactly what was asked, one task at a time, one-line summary at the end |
+| **Analytical** | investigates first: symptom, hypotheses, evidence, root cause and trade-offs; no edits without your OK |
 | **Tutor** | explains the why and gives hints instead of the answer; you write the code |
 
-Each agent is a Markdown file in `~/.config/phoenix-a/agentes/`. A project can add or override
-agents in `.phoenix-a/agentes/`. Its body is appended to Claude Code's system prompt, and the
+Each agent is a Markdown file in `~/.config/phoenix-a/agents/`. A project can add or override
+agents in `.phoenix-a/agents/`. Its body is appended to Claude Code's system prompt, and the
 optional frontmatter sets the model and effort:
 
 ```markdown
 ---
-name: Revisor
-description: revisa o diff como um sênior
+name: Reviewer
+description: reviews the diff like a senior
 model: opus      # optional
 effort: high     # optional
 ---
-Você está no modo REVISOR. …
+You are in REVIEWER mode. …
 ```
 
 In the list, `e` opens the selected agent's `.md` in the built-in editor (`ctrl+s` saves) and `n`
 creates a new one. A change applies from the next message, and the conversation is kept.
-`/agentes foco` switches directly, and `/agentes padrao` goes back to the default concise style.
+`/agents focus` switches directly, and `/agents default` goes back to the default concise style.
 
 ### Demand tickets in Obsidian
 
@@ -164,87 +165,87 @@ Instead of saving everything as memory, Claude keeps one note per **demand** in 
 ---
 id: 12
 uid: 0b9a…              # stable id in the database
-status: finalizado      # pendente | finalizado | cancelado
-projeto: api-pedidos
-criado: 2026-12-11T14:02
-atualizado: 2026-12-11T14:40
-entregue: 2026-12-11T14:40   # stamped when it becomes finalizado
-duracao_min: 38
+status: done            # open | done | cancelled
+project: orders-api
+created: 2026-12-11T14:02
+updated: 2026-12-11T14:40
+delivered: 2026-12-11T14:40  # stamped when it becomes done
+duration_min: 38
 tags: [ticket]
 ---
-# Token expira cedo demais
+# Token expires too early
 
-**Escopo:** o JWT expira em 5 min; deve durar 1h.
+**Scope:** the JWT expires after 5 min; it should last 1h.
 
-**Solução:** expiresIn 1h em src/auth.ts:42.
+**Solution:** expiresIn 1h in src/auth.ts:42.
 ```
 
 Phoenix A starts a small MCP server (`src/mcp/tickets.ts`) with every session, and its tools
-are allowed without a prompt. When you ask for a concrete piece of work, Claude checks the pending
-tickets, opens one if none covers it, and marks it `finalizado` with the solution in one sentence
-when it is done (or `cancelado` with the reason). Questions and chit-chat get no ticket, and Claude
+are allowed without a prompt. When you ask for a concrete piece of work, Claude checks the open
+tickets, opens one if none covers it, and marks it `done` with the solution in one sentence
+when it is done (or `cancelled` with the reason). Questions and chit-chat get no ticket, and Claude
 is told not to write other notes about the demand.
 
-The sidebar lists the project's pending tickets and, right below **nova conversa**, the recent
-history (finalizados and cancelados; click one to open it in the panel). Click a pending ticket
+The sidebar lists the project's open tickets and, right below **new conversation**, the recent
+history (done and cancelled; click one to open it in the panel). Click an open ticket
 or type `/tickets` to open the panel:
-`f` finishes, `c` cancels, `p` reopens (each asks for an optional one-line solution or reason),
+`d` marks it done, `c` cancels, `r` reopens (each asks for an optional one-line solution or reason),
 `⏎` opens the note in the built-in editor, `n` opens a ticket yourself and `tab` switches between
-**pendentes** and **histórico** (the whole history of finalizados and cancelados, newest first;
+**open** and **history** (the whole history of done and cancelled tickets, newest first;
 nothing is pruned). Claude is told about the changes you make.
 The top of the panel shows your **delivery time** for the project: the average and the median
-from opening to `finalizado`, so you can see how long a demand takes you. It is wall-clock time,
+from opening to `done`, so you can see how long a demand takes you. It is wall-clock time,
 so a ticket left open overnight counts the night; the median keeps one of those from skewing it. `/tickets off` turns the feature off.
 Obsidian is optional: the notes go to `~/Obsidian Vault` or `~/Documents/Obsidian Vault` when one
 exists, otherwise to `~/.local/share/phoenix-a/tickets`. Set `CTUI_TICKETS` to use another folder.
 With `/sync` configured, every open/status change also goes straight to the Neon `tickets` table;
 the next sync brings the other machines' tickets down as notes (a hand edit in Obsidian is kept).
 
-### Orchestration: rules and flows for every agent
+### Flows: rules and flows for every agent
 
 Define once how work must be done, and every agent follows it. Each item is a Markdown file in
-`~/.config/phoenix-a/orquestracao/` (or `.phoenix-a/orquestracao/` in a project, which wins
-over a global file with the same name). `quando` says when it applies:
+`~/.config/phoenix-a/flows/` (or `.phoenix-a/flows/` in a project, which wins
+over a global file with the same name). `when` says when it applies:
 
-| `quando` | What happens |
+| `when` | What happens |
 |---|---|
-| `sempre` | a **rule**: the text goes into the system prompt of every agent |
-| `ticket-finalizado`, `ticket-aberto`, `ticket-cancelado` | a **flow** that runs after that ticket event |
-| `manual` | a flow you run from the list or with `/orquestracao <name>` |
+| `always` | a **rule**: the text goes into the system prompt of every agent |
+| `ticket-done`, `ticket-opened`, `ticket-cancelled` | a **flow** that runs after that ticket event |
+| `manual` | a flow you run from the list or with `/flows <name>` |
 
 A flow is a list of steps. A step starting with `$` is a command Phoenix A runs itself, and the
 flow stops at the first one that fails. Any other step is an instruction Claude carries out:
 
 ```markdown
 ---
-name: Entrega
-description: testes, commit e push ao finalizar uma demanda
-quando: ticket-finalizado
+name: Delivery
+description: tests, commit and push when a demand is done
+when: ticket-done
 ---
 - $ bun test
-- Faça o commit das mudanças desta demanda em Conventional Commits, em português, citando o ticket.
+- Commit this demand's changes as Conventional Commits, citing the ticket.
 - $ git push
 ```
 
-When the event happens, a card appears in the chat with the steps and `▶ rodar` / `pular`;
+When the event happens, a card appears in the chat with the steps and `▶ run` / `skip`;
 nothing runs until you confirm. The card shows each step as it runs. If a command fails, the
-output goes to Claude to fix the cause, and `↻ rodar de novo` continues from the step that failed.
+output goes to Claude to fix the cause, and `↻ run again from the failed step` continues from the step that failed.
 Consecutive instructions go to Claude as one turn. Claude is told which flows exist, so it does
 not run their steps on its own when it finishes a ticket.
 
-`/orquestracao` (or `ctrl+k` → Orquestração) lists them: `⏎` runs a flow now, `e` edits the
-`.md` in the built-in editor and `n` creates one. An example `entrega.md` comes with
-`quando: manual`; switch it to `ticket-finalizado` to turn it on.
+`/flows` (or `ctrl+k` → Flows) lists them: `⏎` runs a flow now, `e` edits the
+`.md` in the built-in editor and `n` creates one. An example `delivery.md` comes with
+`when: manual`; switch it to `ticket-done` to turn it on.
 
 ### Logs panel and clickable stack traces
 
 `/logs <container>` follows `docker logs -f`; `/logs <command>` follows any command, such as
 `/logs tail -f app.log`. The panel opens under the chat.
 
-- Errors and warnings are coloured, and `só erros` filters to them.
-- **Investigar** sends the selected error (or the last one) with its stack trace and the files it
+- Errors and warnings are coloured, and `errors only` filters to them.
+- **Investigate** sends the selected error (or the last one) with its stack trace and the files it
   names, asking Claude for the root cause rather than the symptom.
-- Code locations such as `src/services/pedidos.ts:10:18` become links in logs, tool output and
+- Code locations such as `src/services/orders.ts:10:18` become links in logs, tool output and
   answers. A click previews the code, and `@` mentions it in your message.
 
 | Following a log | Investigating an error |
@@ -253,16 +254,16 @@ not run their steps on its own when it finishes a ticket.
 
 ### Secrets and personal data filter (LGPD)
 
-On by default; `/filtro` turns it off.
+On by default; `/filter` turns it off.
 
 - Everything you send is masked first: tokens, JWTs, API keys, passwords in URLs and `key=value`
   pairs, values from the project's `.env` files, CPF, CNPJ, e-mail and phone numbers.
 - Claude Code is started with `Read(.env*)` denied, so Claude does not read secrets files.
 - A notice shows how many items were masked.
-- **Secrets Claude needs to use:** `/segredo NAME` opens a popup with masked input. The value goes
+- **Secrets Claude needs to use:** `/secret NAME` opens a popup with masked input. The value goes
   only into the environment of the `claude` process, in memory and never on disk, and Claude is told
   to use `$NAME` without printing it. If the value later shows up in a message, it is masked as
-  `‹SEGREDO:NAME›`. Output of commands Claude runs is not filtered, so `echo $NAME` would still
+  `‹SECRET:NAME›`. Output of commands Claude runs is not filtered, so `echo $NAME` would still
   reveal it. The value is gone when the app closes.
 
 ### Rich answers and screenshots
@@ -283,13 +284,13 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
 
 - **Welcome screen** with a small animated mascot that breathes, blinks and waves while the chat
   is empty; the timer stops as soon as the conversation starts.
-- **Tabs per project directory**, restored on the next start: `alt+1…9`, `/aba <dir>`, or the `+`
-  in the header; the `✕` next to a tab (or `/fechar`) closes it.
+- **Tabs per project directory**, restored on the next start: `alt+1…9`, `/tab <dir>`, or the `+`
+  in the header; the `✕` next to a tab (or `/close`) closes it.
 - **Sidebar** with "new conversation" (conversations are disposable: there is no list to go back to, and every start is a fresh one), the project's recent ticket history, files in context, MCP
   servers and Claude's task list; `^b` shows or hides it.
 - **Bubbles:** yours on the right, Claude's on the left, with times. Code blocks and commands
   (Bash calls and `!` shell lines) have a copy button; for any other text, drag to select. Tool calls
-  fold into one line (`▸ 4 ações · Read ×3 · Edit ✓ 41s`); the diff of a pending edit always shows.
+  fold into one line (`▸ 4 actions · Read ×3 · Edit ✓ 41s`); the diff of a pending edit always shows.
 - **Mouse everywhere:** wheel scrolling, tabs, conversations, tool calls, permission keys,
   suggestions, palette items, buttons, the status bar and log lines.
 - **Select to copy:** drag over the chat to highlight text; releasing the button copies it.
@@ -298,7 +299,7 @@ are re-encoded to stay under the API limit; `⌫` in an empty input or `✕` rem
   during long agent turns. Plan usage (session and week) comes from Claude Code's rate-limit events
   at no extra cost, which arrive once per answer; click it for the full `/usage`. The cache-hit
   percentage is the share of prompt tokens the provider served from its cache.
-- **History pruning (`/economia`, on by default):** SandBase free has no prompt cache, so each turn
+- **History pruning (`/economy`, on by default):** SandBase free has no prompt cache, so each turn
   resends the conversation. Tool outputs older than the last two turns become a one-line note when
   they are longer than 2000 characters. Paid DeepSeek also goes through the local proxy, in
   `auto` mode: usage/cost is tracked in real time (one JSON line per model call — tokens, cache
@@ -334,39 +335,39 @@ models, so Claude only investigates what is new. In a test, 700 log lines became
 
 | Tool | What it does |
 |------|--------------|
-| `triar_log` | groups the errors by signature locally, rates severity and noise with `nvidia/nemotron-3.5-bolt-e4b`, and says which groups already have a note in your problems folder. Takes `log` or `arquivo`, plus optional `projeto` and `local` |
-| `consultar_problemas` | semantic search over your Markdown problem notes with `nvidia/nemotron-3.5-embed-8b`, returning the cause and fix of the closest ones. The index is cached in `~/.cache/triagem/` |
+| `triage_log` | groups the errors by signature locally, rates severity and noise with `nvidia/nemotron-3.5-bolt-e4b`, and says which groups already have a note in your problems folder. Takes `log` or `file`, plus optional `project` and `local` |
+| `search_problems` | semantic search over your Markdown problem notes with `nvidia/nemotron-3.5-embed-8b`, returning the cause and fix of the closest ones. The index is cached in `~/.cache/triage/` |
 
 - **Fallback and local mode:** if NVIDIA fails, classification falls back to a local Ollama model
   (`qwen3:4b-instruct`, which fits a 6 GB GPU). With `local: true` nothing leaves the machine.
 - **Privacy:** everything is masked before it leaves the machine, with the chat's filter plus IPs,
   API keys, `*_PASSWORD=` values, unformatted CPF/CNPJ, NF-e keys and home paths. Put your own
   terms (company names, internal domains, people), one regex per line, in
-  `~/.config/triagem/mascarar.txt`. `TRIAGEM_DUMP=/path/file.jsonl` records exactly what was sent.
+  `~/.config/triage/mask.txt`. `TRIAGE_DUMP=/path/file.jsonl` records exactly what was sent.
 
 **Setup** (needs [Deno](https://deno.com) and a free key from [build.nvidia.com](https://build.nvidia.com)):
 
 ```sh
-mkdir -p ~/.config/triagem && (umask 077; echo "NVIDIA_API_KEY=nvapi-..." > ~/.config/triagem/env)
-claude mcp add -s user triagem -- deno run -q --no-lock --node-modules-dir=none \
-  --allow-read --allow-write=$HOME/.cache/triagem --allow-env \
+mkdir -p ~/.config/triage && (umask 077; echo "NVIDIA_API_KEY=nvapi-..." > ~/.config/triage/env)
+claude mcp add -s user triage -- deno run -q --no-lock --node-modules-dir=none \
+  --allow-read --allow-write=$HOME/.cache/triage --allow-env \
   --allow-net=integrate.api.nvidia.com,localhost:11434 "$PWD/mcp/triage.ts"
 ```
 
-Then add to your `CLAUDE.md`: *before reading a big log, use `triagem.triar_log`; before
-investigating an error, use `triagem.consultar_problemas`.*
+Then add to your `CLAUDE.md`: *before reading a big log, use `triage.triage_log`; before
+investigating an error, use `triage.search_problems`.*
 
 <details>
 <summary><b>Environment variables</b></summary>
 
 | Variable | Default |
 |----------|---------|
-| `TRIAGEM_NOTAS` | `~/Obsidian Vault/Claude/Problemas` (folder of `.md` problem notes) |
-| `TRIAGEM_MODELO` | `nvidia/nemotron-3.5-bolt-e4b` |
-| `TRIAGEM_EMBED` | `nvidia/nemotron-3.5-embed-8b` |
-| `TRIAGEM_LOCAL_URL` | `http://localhost:11434/v1` |
-| `TRIAGEM_LOCAL_MODELO` | `qwen3:4b-instruct` |
-| `TRIAGEM_DUMP` | unset; a file path records every request sent to NVIDIA |
+| `TRIAGE_NOTES` | `~/Obsidian Vault/Claude/Problemas` (folder of `.md` problem notes) |
+| `TRIAGE_MODEL` | `nvidia/nemotron-3.5-bolt-e4b` |
+| `TRIAGE_EMBED` | `nvidia/nemotron-3.5-embed-8b` |
+| `TRIAGE_LOCAL_URL` | `http://localhost:11434/v1` |
+| `TRIAGE_LOCAL_MODEL` | `qwen3:4b-instruct` |
+| `TRIAGE_DUMP` | unset; a file path records every request sent to NVIDIA |
 
 </details>
 
@@ -381,7 +382,7 @@ investigating an error, use `triagem.consultar_problemas`.*
 | `esc` | cancel the answer, close a panel or overlay |
 | `tab` | cycle focus: input → sidebar → chat → logs |
 | `⇧tab` | agent / chat mode |
-| `s` `S` `n` `e` | permission: allow, always this session, deny, edit inside the bubble |
+| `y` `Y` `n` `e` | permission: allow, always this session, deny, edit inside the bubble |
 | `ctrl+s` | save the inline code editor |
 | `ctrl+v`, `ctrl+shift+v` or `alt+v` | paste an image (or text) from the clipboard (`alt+v` when Windows Terminal swallows `ctrl+v`) |
 | `ctrl+l` | open or focus the logs panel |
@@ -407,22 +408,22 @@ investigating an error, use `triagem.consultar_problemas`.*
 
 | Command | What it does |
 |---------|--------------|
-| `/nova` | new conversation |
+| `/new` | new conversation |
 | `/logs <container or command>` | open the logs panel |
-| `/filtro [on\|off]` | secrets and personal data filter |
-| `/trabalho [on\|off]` | marks this project as work: the orchestrator cannot send its code to DeepSeek (`delegar_codigo` off) |
-| `/segredo <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
-| `/orquestracao [name]` | rules and flows for every agent; with a name, runs that flow |
-| `/tickets [historico\|todos\|on\|off]` | demand tickets panel (pending, or the full history), or turn tickets on or off |
-| `/economia [on\|off]` | prune old tool outputs on the free model; Claude and paid DeepSeek stay intact |
-| `/agentes [name]` | choose an agent, or open the list to edit their `.md` |
-| `/modelo <name>` | model for new messages (`sonnet`, `opus`, …) |
+| `/filter [on\|off]` | secrets and personal data filter |
+| `/work [on\|off]` | marks this project as work: the orchestrator cannot send its code to DeepSeek (`delegate_code` off) |
+| `/secret <NAME>` | type a password or token in a popup; Claude gets only `$NAME` |
+| `/flows [name]` | rules and flows for every agent; with a name, runs that flow |
+| `/tickets [all\|on\|off]` | demand tickets panel (open, or the full history with `all`), or turn tickets on or off |
+| `/economy [on\|off]` | prune old tool outputs on the free model; Claude and paid DeepSeek stay intact |
+| `/agents [name]` | choose an agent, or open the list to edit their `.md` |
+| `/model <name>` | model for new messages (`sonnet`, `opus`, …) |
 | `/deepclaude pro`, `/deepclaude flash` | DeepClaude on this tab |
-| `/esforco low\|medium\|high` | reasoning effort |
-| `/detalhes` | show or fold tool steps |
-| `/chat`, `/agente` | mode |
-| `/aba <dir>`, `/fechar` | open or close a tab |
-| `/tema`, `/painel`, `/ajuda`, `/sair` | theme, sidebar, help, quit |
+| `/effort low\|medium\|high` | reasoning effort |
+| `/details` | show or fold tool steps |
+| `/chat`, `/agent` | mode |
+| `/tab <dir>`, `/close` | open or close a tab |
+| `/theme`, `/sidebar`, `/help`, `/quit` | theme, sidebar, help, quit |
 
 Claude Code's own commands (`/usage`, `/context`, `/compact`, `/review`, …) pass through.
 
@@ -444,7 +445,7 @@ sidebar, open tabs, model, effort, filter, history pruning, last plan usage and 
 ## Another machine
 
 The code travels through git; the application's own `/sync` (Neon) does **not** carry code —
-it syncs `config.json` globals, `agentes/`, `orquestracao/`, the `tickets` table and the usage history.
+it syncs `config.json` globals, `agents/`, `flows/`, the `tickets` table and the usage history.
 
 ```sh
 git clone https://github.com/RobertoBarbosa-AurTTY/phoenix-a   # first time
@@ -461,6 +462,31 @@ Per-machine, not in the repository:
 | `~/.config/phoenix-a/sandbase.key` | `/sandbase` |
 | `~/.config/phoenix-a/neon.url` | `/sync` (connection URL for the shared database) |
 | `~/.config/phoenix-a/config.json` | written by the app; global settings merge through `/sync` |
+
+## Upgrading from the Portuguese version
+
+Earlier versions of Phoenix A had a Portuguese interface and stored data under Portuguese names.
+The data moves to the English names on its own (`src/lib/migrate.ts`); there are no aliases for the
+old commands or names.
+
+- **On the first start**, local data migrates: the `agentes/` and `orquestracao/` folders become
+  `agents/` and `flows/` (also a project's `.phoenix-a/` folders, when the project is opened), the
+  untouched starter agents are replaced by the English ones, flow frontmatter (`quando:` → `when:`,
+  `maquinas:` → `machines:`), ticket notes (`pendente`/`finalizado`/`cancelado` →
+  `open`/`done`/`cancelled`, plus their frontmatter keys and labels), `config.json`, the per-machine
+  state files, and the DeepSeek and triage MCP caches (`~/.cache/triagem` → `~/.cache/triage`,
+  `~/.config/triagem` → `~/.config/triage`, with `mascarar.txt` → `mask.txt` and the variable
+  names inside its `env` file).
+- **On the first `/sync`**, the shared database migrates the same way, once.
+- **Update every machine.** Once one machine has migrated the shared data, older versions no longer
+  understand it.
+- **Environment variables** you set yourself in your shell profile must be renamed by hand:
+  `PHX_NOTAS_DIR` → `PHX_NOTES_DIR`, `DEEPSEEK_MCP_MODELO` → `DEEPSEEK_MCP_MODEL`,
+  `DEEPSEEK_MCP_PRO_LIVRE` → `DEEPSEEK_MCP_PRO_FREE`, and `TRIAGEM_*` → `TRIAGE_*`
+  (`TRIAGE_NOTES`, `TRIAGE_MODEL`, `TRIAGE_LOCAL_MODEL`, …).
+- **Triage MCP:** if you registered it as `triagem`, remove it (`claude mcp remove -s user triagem`)
+  and add it again as shown in [Log triage MCP](#log-triage-mcp-optional): the old registration only
+  allows writing to `~/.cache/triagem`.
 
 ## Troubleshooting
 
@@ -502,7 +528,8 @@ src/
 ├── text/                 styled segments, wrapping, Markdown, highlighting, charts, tables
 ├── view/                 chat bubbles, inline code editor, logs panel, mascot, selection → rows
 ├── lib/                  terminal and mouse, clipboard, images, notifications, logs, masking,
-│                         agents, flows, tickets, config, history pruning
+│                         agents, flows, tickets, config, history pruning, sync,
+│                         migration from the Portuguese layout (migrate.ts)
 └── ui/
     ├── App.tsx           composition root: controller + screen + keyboard + mouse
     ├── app/              controller (wires the hooks), screen layout, hit map, keys, types
@@ -512,7 +539,7 @@ src/
     ├── overlays/         pure renderers for modal boxes (palette, agents, tickets, flows…)
     └── chrome.ts …       header, status bar, input box, sidebar, icons, line editor
 mcp/
-└── triagem.ts            optional MCP server for log triage with free models (Deno)
+└── triage.ts             optional MCP server for log triage with free models (Deno)
 docs/
 ├── ARCHITECTURE.md       layers, data flow, state, input routing, recipes
 ├── screenshots/          the images in this README

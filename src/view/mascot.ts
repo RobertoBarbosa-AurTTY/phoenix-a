@@ -1,7 +1,7 @@
 import type { Seg } from "../text/segments.js";
 
 /**
- * Lume, the mascot on the welcome screen: a deep-sea anglerfish, "Sombra" look (graphite and purple,
+ * Lume, the mascot on the welcome screen: a deep-sea anglerfish, "shadow" look (graphite and purple,
  * red eye). The terracotta lure is Claude, which lights the way and decides; it is also the scene's
  * only warm light, so the head facing it is lit and the body fades into shadow towards the tail.
  *

@@ -9,8 +9,8 @@ import { basename, join } from "node:path";
  * the tickets MCP server that Claude uses. The notes are also the local copy of
  * the tickets table in the sync database (lib/sync.ts).
  */
-export type TicketStatus = "pendente" | "finalizado" | "cancelado";
-export const STATUSES: TicketStatus[] = ["pendente", "finalizado", "cancelado"];
+export type TicketStatus = "open" | "done" | "cancelled";
+export const STATUSES: TicketStatus[] = ["open", "done", "cancelled"];
 
 export interface Ticket {
   id: number;
@@ -22,7 +22,7 @@ export interface Ticket {
   /** Local date-time, YYYY-MM-DDTHH:MM (older notes may have only the date). */
   created: string;
   updated: string;
-  /** When it was marked finalizado. */
+  /** When it was marked done. */
   delivered?: string;
   /** Minutes from opening to delivery (wall clock). */
   minutes?: number;
@@ -87,7 +87,7 @@ export interface TicketStats {
 
 /** Resolution time of the finished tickets. */
 export function ticketStats(tickets: Ticket[]): TicketStats {
-  const mins = tickets.filter((t) => t.status === "finalizado" && t.minutes !== undefined).map((t) => t.minutes!).sort((a, b) => a - b);
+  const mins = tickets.filter((t) => t.status === "done" && t.minutes !== undefined).map((t) => t.minutes!).sort((a, b) => a - b);
   if (!mins.length) return { delivered: 0 };
   const mid = Math.floor(mins.length / 2);
   return {
@@ -116,41 +116,41 @@ export function parseTicket(text: string, path: string): Ticket | undefined {
   const id = Number(meta.id);
   if (!id) return undefined;
   const body = m[2]!;
-  const status = STATUSES.includes(meta.status as TicketStatus) ? (meta.status as TicketStatus) : "pendente";
+  const status = STATUSES.includes(meta.status as TicketStatus) ? (meta.status as TicketStatus) : "open";
   return {
     id,
     uid: meta.uid || legacyUid(path),
     title: body.match(/^#\s+(.+)$/m)?.[1]?.trim() ?? `Ticket ${id}`,
     status,
-    project: meta.projeto ?? "",
-    created: meta.criado ?? "",
-    updated: meta.atualizado ?? meta.criado ?? "",
-    delivered: status === "finalizado" ? meta.entregue || undefined : undefined,
-    minutes: status === "finalizado" && meta.duracao_min !== undefined && meta.duracao_min !== "" ? Number(meta.duracao_min) : undefined,
-    scope: body.match(/^\*\*Escopo:\*\*\s*(.*)$/m)?.[1]?.trim() ?? "",
-    result: body.match(/^\*\*(?:Solução|Motivo):\*\*\s*(.*)$/m)?.[1]?.trim() ?? "",
+    project: meta.project ?? "",
+    created: meta.created ?? "",
+    updated: meta.updated ?? meta.created ?? "",
+    delivered: status === "done" ? meta.delivered || undefined : undefined,
+    minutes: status === "done" && meta.duration_min !== undefined && meta.duration_min !== "" ? Number(meta.duration_min) : undefined,
+    scope: body.match(/^\*\*Scope:\*\*\s*(.*)$/m)?.[1]?.trim() ?? "",
+    result: body.match(/^\*\*(?:Solution|Reason):\*\*\s*(.*)$/m)?.[1]?.trim() ?? "",
     path,
   };
 }
 
-function render(t: Omit<Ticket, "path">): string {
+export function renderTicket(t: Omit<Ticket, "path">): string {
   const lines = [
     "---",
     `id: ${t.id}`,
     `uid: ${t.uid}`,
     `status: ${t.status}`,
-    `projeto: ${t.project}`,
-    `criado: ${t.created}`,
-    `atualizado: ${t.updated}`,
-    ...(t.delivered ? [`entregue: ${t.delivered}`] : []),
-    ...(t.minutes !== undefined ? [`duracao_min: ${t.minutes}`] : []),
+    `project: ${t.project}`,
+    `created: ${t.created}`,
+    `updated: ${t.updated}`,
+    ...(t.delivered ? [`delivered: ${t.delivered}`] : []),
+    ...(t.minutes !== undefined ? [`duration_min: ${t.minutes}`] : []),
     "tags: [ticket]",
     "---",
     `# ${t.title}`,
     "",
-    `**Escopo:** ${t.scope}`,
+    `**Scope:** ${t.scope}`,
   ];
-  if (t.result) lines.push("", `**${t.status === "cancelado" ? "Motivo" : "Solução"}:** ${t.result}`);
+  if (t.result) lines.push("", `**${t.status === "cancelled" ? "Reason" : "Solution"}:** ${t.result}`);
   return lines.join("\n") + "\n";
 }
 
@@ -187,7 +187,7 @@ export function renumberTicket(path: string, dir = ticketsDir()): Ticket | undef
   const { path: _old, ...rest } = t;
   const next = { ...rest, id };
   const moved = join(dir, fileName(id, t.title));
-  writeFileSync(moved, render(next));
+  writeFileSync(moved, renderTicket(next));
   unlinkSync(path);
   return { ...next, path: moved };
 }
@@ -197,16 +197,16 @@ export function writeTicketNote(t: Ticket, dir = ticketsDir()): string {
   mkdirSync(dir, { recursive: true });
   const { path: _old, ...rest } = t;
   const path = join(dir, fileName(t.id, t.title));
-  writeFileSync(path, render(rest));
+  writeFileSync(path, renderTicket(rest));
   return path;
 }
 
 export function openTicket(title: string, scope: string, project: string, dir = ticketsDir()): Ticket {
   mkdirSync(dir, { recursive: true });
   const id = Math.max(0, ...listTickets(undefined, dir).map((t) => t.id)) + 1;
-  const t = { id, uid: randomUUID(), title: oneLine(title), status: "pendente" as const, project, created: now(), updated: now(), scope: oneLine(scope), result: "" };
+  const t = { id, uid: randomUUID(), title: oneLine(title), status: "open" as const, project, created: now(), updated: now(), scope: oneLine(scope), result: "" };
   const path = join(dir, fileName(id, t.title));
-  writeFileSync(path, render(t));
+  writeFileSync(path, renderTicket(t));
   return { ...t, path };
 }
 
@@ -224,14 +224,14 @@ export function updateTicket(
     title: change.title ? oneLine(change.title) : t.title,
     scope: change.scope !== undefined ? oneLine(change.scope) : t.scope,
     // Going back to pending drops the old solution unless a new one is given.
-    result: change.result !== undefined ? oneLine(change.result) : change.status === "pendente" ? "" : t.result,
+    result: change.result !== undefined ? oneLine(change.result) : change.status === "open" ? "" : t.result,
     updated: now(),
   };
-  // Delivery time is stamped once, when it becomes finalizado; leaving that status clears it.
-  if (next.status !== "finalizado") {
+  // Delivery time is stamped once, when it becomes done; leaving that status clears it.
+  if (next.status !== "done") {
     next.delivered = undefined;
     next.minutes = undefined;
-  } else if (t.status !== "finalizado" || !t.delivered) {
+  } else if (t.status !== "done" || !t.delivered) {
     next.delivered = next.updated;
     next.minutes = minutesBetween(t.created, next.updated);
   }
@@ -240,7 +240,7 @@ export function updateTicket(
     path = join(dir, fileName(id, next.title));
     renameSync(t.path, path);
   }
-  writeFileSync(path, render(next));
+  writeFileSync(path, renderTicket(next));
   return { ...next, path };
 }
 
@@ -248,9 +248,9 @@ export function updateTicket(
 export const TICKETS_PROMPT = [
   "Demand tickets: the user keeps a record of demands as tickets (tools mcp__tickets__*), stored as Markdown notes (usually in their Obsidian vault) and saved in the sync database.",
   "When the user asks for a concrete piece of work (a fix, a feature, a change, an investigation with a deliverable),",
-  "first call ticket_listar to see whether a pending ticket already covers it; if none does, call ticket_abrir once,",
+  "first call ticket_list to see whether an open ticket already covers it; if none does, call ticket_open once,",
   "with a short title and the scope in one or two sentences. Plain questions, explanations and chit-chat get no ticket.",
-  "When the work is done, call ticket_status with status 'finalizado' and the solution in one sentence (what was changed and where).",
-  "If the user drops the demand, use 'cancelado' with the reason. If it is blocked or partly done, leave it 'pendente'.",
+  "When the work is done, call ticket_status with status 'done' and the solution in one sentence (what was changed and where).",
+  "If the user drops the demand, use 'cancelled' with the reason. If it is blocked or partly done, leave it 'open'.",
   "The ticket is the only record of the demand: do not write other notes, logs or summaries about it to the vault or to memory.",
 ].join(" ");

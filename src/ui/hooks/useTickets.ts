@@ -27,8 +27,8 @@ export function useTickets(core: AppCore, view: ViewState, flows: Flows, listene
   const allTickets = useMemo(() => listTickets(), [ticketsVersion]);
   const project = basename(tab.cwd);
   const projectTickets = allTickets.filter((x) => x.project === project);
-  const pendingTickets = projectTickets.filter((x) => x.status === "pendente");
-  const historyTickets = projectTickets.filter((x) => x.status !== "pendente");
+  const pendingTickets = projectTickets.filter((x) => x.status === "open");
+  const historyTickets = projectTickets.filter((x) => x.status !== "open");
 
   const openTickets = (all = false) => view.setOverlay({ kind: "tickets", index: 0, all });
 
@@ -37,26 +37,26 @@ export function useTickets(core: AppCore, view: ViewState, flows: Flows, listene
     try {
       updated = updateTicket(ticket.id, { status, result });
     } catch (err) {
-      return notice(`não consegui atualizar o ticket #${ticket.id}: ${(err as Error).message}`, "error");
+      return notice(`could not update ticket #${ticket.id}: ${(err as Error).message}`, "error");
     }
     if (updated) void pushTicketNow(updated).catch(() => {});
     reloadTickets();
     notice(`${I.ticket} #${ticket.id} ${ticket.title} → ${status}`);
     // Claude learns about it with the next message, so it does not reopen or redo the work.
-    dispatch({ type: "add-context", tabId: tab.id, text: `[O usuário marcou o ticket #${ticket.id} "${ticket.title}" como ${status}${result ? `: ${result}` : ""}.]` });
+    dispatch({ type: "add-context", tabId: tab.id, text: `[The user marked ticket #${ticket.id} "${ticket.title}" as ${status}${result ? `: ${result}` : ""}.]` });
     flows.raiseTrigger(tab.id, `ticket-${status}` as FlowTrigger, ticket);
   };
 
   /** Finishing or cancelling asks for the one-line solution or reason (optional). */
   const askTicketResult = (ticket: Ticket, status: TicketStatus) =>
-    status === "pendente"
+    status === "open"
       ? (setTicketStatus(ticket, status), openTickets())
       : view.setOverlay({
           kind: "prompt",
           purpose: "ticket-result",
           ticket: ticket.id,
           status,
-          title: `#${ticket.id} ${status === "finalizado" ? "solução" : "motivo do cancelamento"} em uma frase (vazio = sem)`,
+          title: `#${ticket.id} ${status === "done" ? "solution" : "reason for cancelling"} in one sentence (empty = none)`,
           editor: ed.setText(ticket.result),
         });
 

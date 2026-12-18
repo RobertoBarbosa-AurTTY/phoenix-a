@@ -91,7 +91,7 @@ export function pruneMessages(body: any, opts: PruneOptions = {}): { body: any; 
       stats.charsBefore += len;
       const name = names.get(b.tool_use_id) ?? "tool";
       const preview = firstLine(b.content);
-      const note = `[podado: ${name} · ${len} caracteres${preview ? ` · ${preview}` : ""}]`;
+      const note = `[pruned: ${name} · ${len} chars${preview ? ` · ${preview}` : ""}]`;
       stats.charsAfter += note.length;
       return { ...b, content: note };
     });

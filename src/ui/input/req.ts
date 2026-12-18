@@ -5,7 +5,7 @@ import type { Ctl } from "../app/controller.js";
 export function runRequest(ctl: Ctl, arg: string): void {
   const { tab, dispatch, notice } = ctl.core;
   const raw = arg.trim() || lastReq(tab.cwd);
-  if (!raw) return notice('use: /req [MÉTODO] <url> [-H "Nome: valor"] [corpo] · ex.: /req POST localhost:3000/pedidos {"item": 1}', "error");
+  if (!raw) return notice('use: /req [METHOD] <url> [-H "Name: value"] [body] · e.g. /req POST localhost:3000/orders {"item": 1}', "error");
   const spec = parseReq(raw);
   if (typeof spec === "string") return notice(spec, "error");
   // Shown as written ($TOKEN stays a name); sent with the variables filled in.
@@ -15,15 +15,15 @@ export function runRequest(ctl: Ctl, arg: string): void {
   if (typeof real === "string") return notice(real, "error");
   rememberReq(tab.cwd, raw, shown);
   const tabId = tab.id;
-  if (!arg.trim()) notice(`repetindo: ${raw}`, "info", tabId);
+  if (!arg.trim()) notice(`repeating: ${raw}`, "info", tabId);
   sendReq(spec, real)
     .then((r) => {
       const { markdown, context } = formatReq(spec, shown, r);
       dispatch({ type: "add-report", tabId, text: markdown, context });
     })
     .catch((err: Error) => {
-      const why = err.name === "TimeoutError" ? "sem resposta em 30 s" : err.message;
+      const why = err.name === "TimeoutError" ? "no answer in 30 s" : err.message;
       notice(`✗ ${spec.method} ${shown.href}: ${why}`, "error", tabId);
-      dispatch({ type: "add-context", tabId, text: `[O usuário testou ${spec.method} ${shown.href} com /req e falhou: ${why}]` });
+      dispatch({ type: "add-context", tabId, text: `[The user tried ${spec.method} ${shown.href} with /req and it failed: ${why}]` });
     });
 }

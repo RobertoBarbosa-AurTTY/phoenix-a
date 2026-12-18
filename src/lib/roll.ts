@@ -83,20 +83,20 @@ export function sessionBrief(blocks: Block[], tab: Pick<Tab, "cwd" | "tasks" | "
     .filter(Boolean);
   if (!users.length && !tab.foldedBrief) return undefined;
 
-  const lines: string[] = ["[Sessão anterior encerrada por tamanho. Continue só com isto; não reconstrua o histórico.]"];
+  const lines: string[] = ["[Previous session ended due to size. Continue from this alone; do not rebuild the history.]"];
   if (tab.foldedBrief) {
     const previous = oneLine(tab.foldedBrief.replace(/^\[[^\]]*\]\s*/, ""), 220);
-    if (previous) lines.push(`Já combinado: ${previous}`);
+    if (previous) lines.push(`Already agreed: ${previous}`);
   }
   if (users.length) {
-    lines.push(`Objetivo: ${users[0]}`);
+    lines.push(`Goal: ${users[0]}`);
     const last = users[users.length - 1]!;
-    if (last !== users[0]) lines.push(`Último pedido: ${last}`);
+    if (last !== users[0]) lines.push(`Latest request: ${last}`);
   }
   const answer = [...blocks].reverse().find((b) => b.kind === "text" && b.text.trim());
   if (answer?.kind === "text") {
     const state = oneLine(answer.text, 360);
-    if (state) lines.push(`Estado: ${state}`);
+    if (state) lines.push(`State: ${state}`);
   }
   const files: string[] = [];
   for (let i = blocks.length - 1; i >= 0 && files.length < 8; i--) {
@@ -105,13 +105,13 @@ export function sessionBrief(blocks: Block[], tab: Pick<Tab, "cwd" | "tasks" | "
     const f = fileOf(b, tab.cwd);
     if (f && !files.includes(f)) files.push(f);
   }
-  if (files.length) lines.push(`Arquivos: ${files.reverse().join(", ")}`);
+  if (files.length) lines.push(`Files: ${files.reverse().join(", ")}`);
   const open = tab.tasks
     .filter((t) => t.status !== "completed")
     .slice(0, 5)
     .map((t) => oneLine(t.content, 90))
     .filter(Boolean);
-  if (open.length) lines.push(`Pendências: ${open.join("; ")}`);
+  if (open.length) lines.push(`Open tasks: ${open.join("; ")}`);
 
   let brief = lines.join("\n");
   if (brief.length > BRIEF_CHARS) brief = brief.slice(0, BRIEF_CHARS - 1).trimEnd() + "…";
@@ -131,6 +131,6 @@ export function planRoll(tab: Tab, cached = true): { brief: string; notice: stri
   const brief = sessionBrief(era, tab);
   if (!brief) return undefined;
   const size = liveTokens(tab, era);
-  const notice = `sessão nova · a anterior estava em ~${formatTokens(size)} tokens (limite ${formatTokens(rollLimit(tab.contextWindow, cached))}). O histórico acima fica na tela; daqui pra frente o agente recebe só este resumo:\n\n${brief}`;
+  const notice = `new session · the previous one was at ~${formatTokens(size)} tokens (limit ${formatTokens(rollLimit(tab.contextWindow, cached))}). The history above stays on screen; from here on the agent only gets this brief:\n\n${brief}`;
   return { brief, notice };
 }

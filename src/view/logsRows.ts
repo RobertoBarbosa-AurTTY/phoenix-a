@@ -25,27 +25,27 @@ export function shownLines(stream: LogStream, errorsOnly: boolean): number[] {
 export function logsRows(stream: LogStream, view: LogsView, cols: number, height: number, cwd: string, t: Theme): Row[] {
   const shown = shownLines(stream, view.errorsOnly);
   const errors = stream.lines.filter((l) => l.level === "error").length;
-  const score = stream.testes ? scoreboard(stream.lines.map((l) => l.text)) : undefined;
+  const score = stream.tests ? scoreboard(stream.lines.map((l) => l.text)) : undefined;
   const head: Seg[] = [
-    { text: ` ${I.console} ${stream.testes ? "testes" : "logs"} `, fg: view.focused ? t.accent : t.white, bold: true },
-    ...(stream.testes
+    { text: ` ${I.console} ${stream.tests ? "tests" : "logs"} `, fg: view.focused ? t.accent : t.white, bold: true },
+    ...(stream.tests
       ? score
         ? [{ text: `✓ ${score.pass} `, fg: t.green, bold: true }, { text: `✗ ${score.fail}  `, fg: score.fail ? t.red : t.dim, bold: true }]
-        : [{ text: stream.live ? "rodando…  " : "sem scoreboard  ", fg: t.yellow }]
+        : [{ text: stream.live ? "running…  " : "no scoreboard  ", fg: t.yellow }]
       : []),
     { text: stream.spec, fg: t.text },
-    { text: stream.live ? "  ● ao vivo" : "  ○ parado", fg: stream.live ? t.green : t.dim },
-    { text: `  ${stream.lines.length} linhas`, fg: t.dim },
-    ...(errors && !stream.testes ? [{ text: ` · ${I.error} ${errors} erros`, fg: t.red }] : []),
+    { text: stream.live ? "  ● live" : "  ○ stopped", fg: stream.live ? t.green : t.dim },
+    { text: `  ${stream.lines.length} lines`, fg: t.dim },
+    ...(errors && !stream.tests ? [{ text: ` · ${I.error} ${errors} errors`, fg: t.red }] : []),
   ];
   const buttons: Seg[] = [
-    { text: view.errorsOnly ? ` ${I.filter} só erros ` : ` ${I.filter} só erros `, fg: view.errorsOnly ? t.yellow : t.dim, action: "logs:errors" },
+    { text: view.errorsOnly ? ` ${I.filter} errors only ` : ` ${I.filter} errors only `, fg: view.errorsOnly ? t.yellow : t.dim, action: "logs:errors" },
     { text: " " },
-    stream.testes
-      ? { text: ` ${I.bug} corrigir `, fg: t.bg, bg: score?.fail ? t.red : t.line, bold: true, action: "logs:fix" }
-      : { text: ` ${I.bug} investigar `, fg: t.bg, bg: t.accent, bold: true, action: "logs:investigate" },
+    stream.tests
+      ? { text: ` ${I.bug} fix `, fg: t.bg, bg: score?.fail ? t.red : t.line, bold: true, action: "logs:fix" }
+      : { text: ` ${I.bug} investigate `, fg: t.bg, bg: t.accent, bold: true, action: "logs:investigate" },
     { text: " " },
-    { text: ` ${I.trash}`, fg: t.red, action: "logs:clear" }, { text: " limpar ", fg: t.dim, action: "logs:clear" },
+    { text: ` ${I.trash}`, fg: t.red, action: "logs:clear" }, { text: " clear ", fg: t.dim, action: "logs:clear" },
     { text: ` ${I.close} `, fg: t.red, bold: true, action: "logs:close" },
   ];
   const gap = Math.max(1, cols - segsWidth(head) - segsWidth(buttons));
@@ -65,7 +65,7 @@ export function logsRows(stream: LogStream, view: LogsView, cols: number, height
   }
   if (slice.length === 0) {
     rows.push({
-      segs: [{ text: view.errorsOnly ? "  nenhum erro ou aviso ainda" : "  aguardando saída…", fg: t.dim, italic: true }],
+      segs: [{ text: view.errorsOnly ? "  no errors or warnings yet" : "  waiting for output…", fg: t.dim, italic: true }],
       bg: t.codeBg,
     });
   }

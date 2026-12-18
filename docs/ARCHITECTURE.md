@@ -1,7 +1,6 @@
 # Architecture
 
-How Phoenix A is put together, and where to change things. The interface text is in Portuguese;
-code, comments and these docs are in English.
+How Phoenix A is put together, and where to change things.
 
 ## The big picture
 
@@ -42,7 +41,7 @@ Ink is used only as a row printer. Everything on screen is first laid out in pla
 (`ui/RowLine.tsx`) prints them. This keeps layout testable and avoids Ink's flexbox for
 anything complex.
 
-A segment or a whole row can carry an **action id** such as `"tool:<id>"` or `"perm:s"`. After
+A segment or a whole row can carry an **action id** such as `"tool:<id>"` or `"perm:y"`. After
 each render, `useScreen` records where every action landed (`app/hits.ts`). A click looks up the
 action under the pointer and runs it through `input/actions.ts`. The same ids also work from the
 keyboard: ⏎ on a selected chat row runs its action.
@@ -97,8 +96,8 @@ useAppCore ─ useViewState ─ useSessions ─ useFlows ─ useTickets ─ useA
 | `useAppCore` | reducer state, active tab, theme, `findTab`, `notice` (one-line system message) |
 | `useViewState` | UI-only state (see above), the animation frame, window focus |
 | `useSessions` | one Claude Code session per tab, `send` (LGPD filter, queued context, images), message queue, permission answers, session events → actions, desktop notifications |
-| `useFlows` | orchestration: trigger cards, running steps (`$` here, text by Claude), waiting for turns |
-| `useTickets` | pending tickets and history for the project, status changes (tells Claude, fires flows, pushes to the database) |
+| `useFlows` | flows: trigger cards, running steps (`$` here, text by Claude), waiting for turns |
+| `useTickets` | open tickets and history for the project, status changes (tells Claude, fires flows, pushes to the database) |
 | `useAgents` | agent list, picker, switching agent |
 | `useFileEditor` | the .md editor overlay shared by agents, tickets and flows |
 | `useLogsPanel` | log stream (docker or command), error selection, "investigate" |
@@ -123,7 +122,7 @@ stale information.
 3. an open overlay takes every other key (`overlayKeys.ts`);
 4. the bubble code editor, while it is open (`paneKeys.ts` `codeEditKeys`);
 5. global shortcuts (^k ^g ^b ^l ^t ^n ^v, alt+1…9, ⇧tab, pgup/pgdn);
-6. a pending permission request (s / S / n / e);
+6. a pending permission request (y / Y / n / e);
 7. the focused pane: input, chat, sidebar or logs (`paneKeys.ts`).
 
 | File | Does |
@@ -149,18 +148,18 @@ stale information.
 - **DeepClaude, the orchestrator** (`providers/orchestrator.ts`): Claude Sonnet (or Opus, chosen per tab as "DeepClaude Opus") plus the `deepseek`
   MCP (`mcp/deepseek.ts`, run with Deno) and a routing rule appended to the system prompt. phx
   wires both into the session itself (one `--mcp-config` shared with the tickets MCP), so it works
-  the same on every machine. The text-only tools run without asking; `delegar_codigo` asks. Without
+  the same on every machine. The text-only tools run without asking; `delegate_code` asks. Without
   Deno the orchestrator runs as plain Claude.
-  `delegar_codigo` never touches the user's folder: the executor works in a git worktree under
-  `~/.cache/deepseek/trabalho/` made from the current state (uncommitted and untracked files
-  included, `node_modules`/`.venv` linked), the MCP runs `teste` there itself and keeps the result as
-  `~/.cache/deepseek/patches/<id>.patch`; `aplicar_delegacao` (asks) applies it with `git apply`.
-  In a folder marked with `/trabalho` (`lib/workProjects.ts`, per machine in
-  `~/.local/state/phoenix-a/trabalho.json`) `delegar_codigo` and `aplicar_delegacao` are denied,
+  `delegate_code` never touches the user's folder: the executor works in a git worktree under
+  `~/.cache/deepseek/work/` made from the current state (uncommitted and untracked files
+  included, `node_modules`/`.venv` linked), the MCP runs `test` there itself and keeps the result as
+  `~/.cache/deepseek/patches/<id>.patch`; `apply_delegation` (asks) applies it with `git apply`.
+  In a folder marked with `/work` (`lib/workProjects.ts`, per machine in
+  `~/.local/state/phoenix-a/work.json`) `delegate_code` and `apply_delegation` are denied,
   because the executor sends code unmasked; the text tools mask first and stay on.
-- **Model picker** (`/modelo`, the palette, or a click on the model in the status bar):
+- **Model picker** (`/model`, the palette, or a click on the model in the status bar):
   `providers/models.ts` lists the choices and checks whether each backend can run;
-  `ui/input/models.ts` opens it and applies a choice; "outro…" accepts any model name.
+  `ui/input/models.ts` opens it and applies a choice; "other…" accepts any model name.
 - **Each tab has its own model** (`Tab.modelOverride`, saved per directory as `tabModels` in the
   config). This way one tab can talk to Claude, another to DeepSeek at the same time. Always ask
   `tabModel(tab, state, agentModel)` (in `state/reducer.ts`) which model a tab uses, so the
@@ -209,7 +208,7 @@ tombstone), `tickets` (uid, id, project, status, note content, machine), `secret
 created on first use.
 
 - Synced: `SYNCED_SETTINGS` (theme, default model, effort, details, agent, filter, tickets), the
-  `.md` files of the global `agentes/` and `orquestracao/`, and the `tickets` table (the local
+  `.md` files of the global `agents/` and `flows/`, and the `tickets` table (the local
   ticket notes are its offline copy; open/status changes are also pushed right away). Tabs,
   sidebar, caches and conversations stay local.
 - API key files (`lib/secrets.ts`: deepseek, sandbase, sandbase-b, bai) go to `secrets` encrypted
@@ -218,34 +217,49 @@ created on first use.
   deleted elsewhere; both changed → newer wins. Pulled files get mode 600.
 - Merge is three-way against the last sync's state (`~/.local/state/phoenix-a/sync.json`): one side
   changed → it wins; both → newer wins, and for agents/flows the loser is kept as
-  `<name> (conflito <machine>).md`. Tickets use `uid` as the key; two machines that took the same
+  `<name> (conflict <machine>).md`. Tickets use `uid` as the key; two machines that took the same
   number are renumbered deterministically.
 - When: on open, 3 s after a synced setting changes, when a local file changed (20 s local check),
   every 10 min while the window has focus, and right away when a ticket is opened or changes status.
   Neon suspends when idle, so no constant polling.
-- `maquinas:` in a flow's frontmatter limits where it runs (`flowRunsOn`). `/sync`, `/sync nome <x>`;
+- `machines:` in a flow's frontmatter limits where it runs (`flowRunsOn`). `/sync`, `/sync name <x>`;
   `⟳` in the status bar (red "offline" on failure).
 - The `-pooler` endpoint is PgBouncer: queries run with `prepare: false`.
 - `SyncEngine` takes its folders, state file and store as `SyncEnv`; `lib/syncStore.ts` has the
   Postgres store and an in-memory one. `lib/sync.test.ts` runs two machines against one memory
   store (no network, no real config, no desktop trash).
 
-## Usage history (/gastos)
+## Data migration
+
+`lib/migrate.ts` moves data written by the old Portuguese version to the English names, once.
+Every rename is a pure, idempotent text transform, applied the same way to local files, to the sync
+state (`sync.json`) and to the database, so after migrating sync sees nothing to move.
+
+- `migrateLocal` runs from `main.tsx` at startup: the global `agentes/` and `orquestracao/` folders,
+  untouched starter agents, flow and ticket frontmatter, per-machine state files, `config.json`, and
+  the DeepSeek and triage MCP caches and config. A `layout` file in the state folder makes later
+  starts cheap.
+- `migrateProject` runs when a project's agents or flows are loaded (`.phoenix-a/` folders).
+- `migrateRemote` runs at the start of a sync, guarded by a `_layout` row in the `settings` table.
+  Machines on an older version no longer understand the migrated data, so all must be updated.
+- `LAYOUT` is bumped when a migration step is added.
+
+## Usage history (/spending)
 
 `lib/usage.ts`: `useSessions` appends one line per answer to `~/.local/state/phoenix-a/usage.jsonl`
 (model, provider, tokens, price when there is one, duration, machine, project). Sync uploads new
-lines to the `usage` table (ids make re-uploads harmless). `/gastos [dias]` (`ui/input/reports.ts`)
+lines to the `usage` table (ids make re-uploads harmless). `/spending [days]` (`ui/input/reports.ts`)
 reads every machine's rows from the database, or only the local file without one, and shows
 `reportMarkdown(summarize(...))` as a Markdown message (`add-report`).
 
 ## HTTP requests (/req)
 
-`lib/req.ts` parses `/req [MÉTODO] <url> [-H "K: V"]… [corpo]`, expands `$VAR` from the environment
+`lib/req.ts` parses `/req [METHOD] <url> [-H "K: V"]… [body]`, expands `$VAR` from the environment
 (secrets set through the secrets popup), remembers the last base URL and request per project in
 `~/.local/state/phoenix-a/req.json`, and formats the answer. `ui/input/req.ts` shows it with
 `add-report`; the answer also goes to the model with the next message (`context`).
 
 ## Tests
 
-`bun test`: `lib/sync.test.ts`, `lib/usage.test.ts`, `lib/req.test.ts` (the last one starts a local
-`Bun.serve`).
+`bun test`: `lib/sync.test.ts`, `lib/usage.test.ts`, `lib/migrate.test.ts`, `lib/req.test.ts` (the
+last one starts a local `Bun.serve`).

@@ -1,6 +1,6 @@
 /**
- * Work projects (`/trabalho`): folders whose code must not leave the machine unmasked. There the
- * orchestrator cannot delegate code to DeepSeek (delegar_codigo sends files as they are); the text
+ * Work projects (`/work`): folders whose code must not leave the machine unmasked. There the
+ * orchestrator cannot delegate code to DeepSeek (delegate_code sends files as they are); the text
  * tools still work, because they mask secrets and personal data first. Kept per machine, like req.json:
  * the same project lives at a different path on each computer.
  */
@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 
-const stateFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "trabalho.json");
+const stateFile = join(process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "phoenix-a", "work.json");
 
 function load(file: string): string[] {
   try {

@@ -85,6 +85,10 @@ export interface SyncStore {
   getFiles(): Promise<RemoteFile[]>;
   /** Writes only if the row still has hash `expected` (undefined/null = no row or a tombstone). */
   putFile(f: RemoteFile, expected: string | null | undefined): Promise<boolean>;
+  /** Removes the row outright (used only by the layout migration, lib/migrate.ts). */
+  deleteFile(path: string): Promise<void>;
+  /** Renames model ids in the usage table (layout migration). */
+  renameUsageModels(map: Record<string, string>): Promise<void>;
   getTickets(): Promise<RemoteTicket[]>;
   putTicket(t: RemoteTicket): Promise<void>;
   getSecrets(): Promise<RemoteSecret[]>;
@@ -148,6 +152,12 @@ export function pgStore(url: string): SyncStore {
         where files.hash is not distinct from ${expected ?? null}
         returning path`;
       return rows.length > 0;
+    },
+    async deleteFile(path) {
+      await sql`delete from files where path = ${path}`;
+    },
+    async renameUsageModels(map) {
+      for (const [from, to] of Object.entries(map)) await sql`update usage set model = ${to} where model = ${from}`;
     },
     async getTickets() {
       const rows = (await sql`select uid, id, project, title, status, scope, result, created, updated, delivered, minutes, content, machine, updated_at from tickets`) as RemoteTicket[];
@@ -234,6 +244,12 @@ export function memoryStore(): SyncStore & {
       if (cur && cur.hash !== (expected ?? null)) return false;
       files.set(f.path, { ...f });
       return true;
+    },
+    async deleteFile(path) {
+      files.delete(path);
+    },
+    async renameUsageModels(map) {
+      for (const r of usage.values()) if (map[r.model]) r.model = map[r.model]!;
     },
     async getTickets() {
       return [...tickets.values()].map((t) => ({ ...t }));

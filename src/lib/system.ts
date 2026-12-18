@@ -23,7 +23,7 @@ export function runShell(command: string, cwd: string, timeoutMs = 60_000): Prom
     proc.stdout.on("data", add);
     proc.stderr.on("data", add);
     const timer = setTimeout(() => {
-      output += `\n[tempo esgotado após ${Math.round(timeoutMs / 1000)}s]`;
+      output += `\n[timed out after ${Math.round(timeoutMs / 1000)}s]`;
       proc.kill("SIGKILL");
     }, timeoutMs);
     proc.on("error", (e) => {
@@ -32,7 +32,7 @@ export function runShell(command: string, cwd: string, timeoutMs = 60_000): Prom
     });
     proc.on("close", (code) => {
       clearTimeout(timer);
-      done({ output: output || "(sem saída)", exitCode: code ?? 1 });
+      done({ output: output || "(no output)", exitCode: code ?? 1 });
     });
     proc.stdin.end();
   });
@@ -95,7 +95,7 @@ export interface Config {
   details?: boolean;
   commands?: string[];
   limits?: import("../claude/session.js").PlanLimits;
-  /** Custom agent id (file name in agentes/); unset = default style. */
+  /** Custom agent id (file name in agents/); unset = default style. */
   agent?: string;
   /** Demand tickets in the Obsidian vault (default on). */
   tickets?: boolean;
@@ -129,15 +129,15 @@ export const CONCISE_PROMPT = `${UI_PROMPT}\n\n${CONCISE_STYLE}`;
 export const configDir = join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "phoenix-a");
 const configFile = join(configDir, "config.json");
 
-/** Tokens the triagem MCP kept out of Claude today: (log read − summary returned) / 4, an estimate. */
+/** Tokens the triage MCP kept out of Claude today: (log read − summary returned) / 4, an estimate. */
 export async function savedToday(): Promise<number> {
   const today = new Date().toDateString();
-  const text = await readFile(join(homedir(), ".cache/triagem/uso.jsonl"), "utf8").catch(() => "");
+  const text = await readFile(join(homedir(), ".cache/triage/usage.jsonl"), "utf8").catch(() => "");
   let chars = 0;
   for (const line of text.split("\n")) {
     if (!line) continue;
-    const u = JSON.parse(line) as { em: string; lidos: number; devolvidos: number };
-    if (new Date(u.em).toDateString() === today) chars += Math.max(0, u.lidos - u.devolvidos);
+    const u = JSON.parse(line) as { at: string; read: number; returned: number };
+    if (new Date(u.at).toDateString() === today) chars += Math.max(0, u.read - u.returned);
   }
   return Math.round(chars / 4);
 }
@@ -177,20 +177,20 @@ export function relativeTime(ms: number): string {
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  if (diff < 5 * 60_000) return "agora";
+  if (diff < 5 * 60_000) return "now";
   if (diff < 60 * 60_000) return `${Math.round(diff / 60_000)} min`;
   if (d.toDateString() === today.toDateString())
-    return `hoje ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  if (d.toDateString() === yesterday.toDateString()) return "ontem";
+    return `today ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  if (d.toDateString() === yesterday.toDateString()) return "yesterday";
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
 export function shortModel(model: string | undefined): string {
-  if (!model) return "padrão";
+  if (!model) return "default";
   if (model === "deepclaude-pro") return "deepclaude pro";
   if (model === "deepclaude-flash") return "deepclaude flash";
-  if (model === "orquestrador") return "deepclaude";
-  if (model === "orquestrador-opus") return "deepclaude opus";
+  if (model === "orchestrator") return "deepclaude";
+  if (model === "orchestrator-opus") return "deepclaude opus";
   return model
     .replace(/^claude-/, "")
     .replace(/\[.*\]$/, "")

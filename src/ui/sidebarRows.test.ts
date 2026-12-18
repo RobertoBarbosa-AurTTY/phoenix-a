@@ -42,30 +42,30 @@ const ticket = (id: number, status: Ticket["status"], title: string): Ticket => 
 const lines = (rows: ReturnType<typeof buildSidebar>) => rows.map((r) => r.segs.map((s) => s.text).join(""));
 
 describe("sidebar tickets", () => {
-  test("history sits right below 'nova conversa', before the pending section", () => {
+  test("history sits right below 'new conversation', before the open section", () => {
     const rows = buildSidebar(
       tab(),
-      { focused: false, cursor: 0, tickets: [ticket(3, "pendente", "Fazer X")], history: [ticket(2, "finalizado", "Feito Y"), ticket(1, "cancelado", "Desfeito Z")] },
+      { focused: false, cursor: 0, tickets: [ticket(3, "open", "Do X")], history: [ticket(2, "done", "Done Y"), ticket(1, "cancelled", "Dropped Z")] },
       40,
       40,
       themeByName("onyx"),
     );
     const text = lines(rows);
-    const conv = text.findIndex((l) => l.includes("nova conversa"));
-    const history = text.findIndex((l) => l.includes("HISTÓRICO"));
+    const conv = text.findIndex((l) => l.includes("new conversation"));
+    const history = text.findIndex((l) => l.includes("HISTORY"));
     const pending = text.findIndex((l) => l.includes("TICKETS"));
     expect(conv).toBeGreaterThanOrEqual(0);
     expect(history).toBeGreaterThan(conv);
     expect(history).toBeLessThan(pending);
-    expect(text.some((l) => l.includes("Feito Y"))).toBe(true);
-    expect(text.some((l) => l.includes("Desfeito Z"))).toBe(true);
+    expect(text.some((l) => l.includes("Done Y"))).toBe(true);
+    expect(text.some((l) => l.includes("Dropped Z"))).toBe(true);
   });
 
   test("no history: no section; more than four: the rest become a counter", () => {
     const none = lines(buildSidebar(tab(), { focused: false, cursor: 0, tickets: [], history: [] }, 40, 40, themeByName("onyx")));
-    expect(none.some((l) => l.includes("HISTÓRICO"))).toBe(false);
+    expect(none.some((l) => l.includes("HISTORY"))).toBe(false);
     const many = lines(
-      buildSidebar(tab(), { focused: false, cursor: 0, tickets: [], history: Array.from({ length: 6 }, (_, i) => ticket(i + 1, "finalizado", `T${i + 1}`)) }, 40, 40, themeByName("onyx")),
+      buildSidebar(tab(), { focused: false, cursor: 0, tickets: [], history: Array.from({ length: 6 }, (_, i) => ticket(i + 1, "done", `T${i + 1}`)) }, 40, 40, themeByName("onyx")),
     );
     expect(many.some((l) => l.includes("… +2"))).toBe(true);
   });

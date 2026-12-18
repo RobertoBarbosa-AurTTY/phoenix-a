@@ -39,15 +39,15 @@ export type Overlay =
   /** Preview of the code at a stack-trace location. */
   | { kind: "source"; path: string; line: number }
   | { kind: "prompt"; purpose: PromptPurpose; ticket?: number; status?: TicketStatus; title: string; editor: ed.Editor; error?: string; name?: string }
-  /** Model picker for the active tab: MODEL_CHOICES, then "outro…" (type a name). */
+  /** Model picker for the active tab: MODEL_CHOICES, then "other…" (type a name). */
   | { kind: "models"; index: number }
   /** Agent picker: index 0 is the default style, then loadAgents order. */
   | { kind: "agents"; index: number }
-  /** Tickets of the current project; `all` shows the history (finalizados + cancelados) instead of only pending. */
+  /** Tickets of the current project; `all` shows the history (done + cancelled) instead of only open. */
   | { kind: "tickets"; index: number; all: boolean }
   /** A .md file (agent, ticket or flow) open in the code editor; esc goes back to its list. */
   | { kind: "agent-edit"; ce: Omit<CodeEdit, "target">; path: string; back: FileEditorBack }
-  /** Orchestration flows: run a manual one, edit or create. */
+  /** Flows: run a manual one, edit or create. */
   | { kind: "flows"; index: number }
   /** Notes list (ctrl+p): newest first, Enter opens the note in the editor. */
   | { kind: "notes"; index: number; list: Note[] }

@@ -7,7 +7,7 @@ let n = 0;
 const row = (p: Partial<UsageRow>): UsageRow => ({
   id: String(n++),
   at: new Date(2026, 11, 13, 10, 0).toISOString(),
-  machine: "pessoal",
+  machine: "personal",
   project: "api",
   model: "sonnet",
   provider: "claude",
@@ -25,7 +25,7 @@ describe("summarize", () => {
     const r = summarize(
       [
         row({}),
-        row({ model: "deepseek", provider: "deepseek", cost_usd: 0.02, machine: "trabalho" }),
+        row({ model: "deepseek", provider: "deepseek", cost_usd: 0.02, machine: "work" }),
         row({ model: "deepseek", provider: "deepseek", cost_usd: 0.01, at: new Date(2026, 11, 12, 9).toISOString() }),
         row({ at: new Date(2026, 11, 1).toISOString() }), // older than 7 days
       ],
@@ -37,7 +37,7 @@ describe("summarize", () => {
     expect(r.byDay.map((d) => d.day)).toEqual(["07/12", "08/12", "09/12", "10/12", "11/12", "12/12", "13/12"]);
     expect(r.byDay.at(-1)).toMatchObject({ answers: 2 });
     expect(r.byModel[0]).toMatchObject({ model: "deepseek", answers: 2 });
-    expect(r.byMachine.map((m) => m.machine).sort()).toEqual(["pessoal", "trabalho"]);
+    expect(r.byMachine.map((m) => m.machine).sort()).toEqual(["personal", "work"]);
   });
 
   test("finds the busiest minute of the free model", () => {
@@ -54,16 +54,16 @@ describe("summarize", () => {
 
 describe("reportMarkdown", () => {
   test("empty history says so", () => {
-    expect(reportMarkdown(summarize([], 7, now), "x")).toContain("Nenhuma resposta");
+    expect(reportMarkdown(summarize([], 7, now), "x")).toContain("No answers");
   });
 
   test("has the chart, the model table and the free warning near the limit", () => {
     const at = (s: number) => new Date(2026, 11, 13, 11, 30, s).toISOString();
     const rows = Array.from({ length: 25 }, (_, i) => row({ provider: "free", model: "free", cost_usd: 0, at: at(i) }));
-    const md = reportMarkdown(summarize(rows, 7, now), "todos os computadores");
+    const md = reportMarkdown(summarize(rows, 7, now), "all computers");
     expect(md).toContain("```chart");
     expect(md).toContain("| free | 25 |");
-    expect(md).toContain("grátis |");
+    expect(md).toContain("free |");
     expect(md).toContain("[!WARNING]");
   });
 });

@@ -9,18 +9,18 @@ const row = (over: Partial<UsageRow>): UsageRow => ({
 });
 
 describe("buildDashboard", () => {
-  test("soma por backend, cota UTC e economia no preço do Opus", () => {
+  test("sums per backend, UTC quota and economy at the Opus price", () => {
     const rows = [
-      row({ model: "sonnet", tokens_in: 1e6 }), // $2 na API, cobrado pelo plano
+      row({ model: "sonnet", tokens_in: 1e6 }), // $2 on the API, billed by the plan
       row({ provider: "deepseek", model: "deepclaude-flash", tokens_out: 1e6, cost_usd: 1.2 }), // Opus: $20
       row({ provider: "free", model: "free", tokens_in: 1e6 }), // Opus: $4
-      row({ provider: "copilot", model: "copilot", tokens_in: 1e6 }), // ignorado
-      row({ at: "2026-12-10T14:00:00Z", provider: "deepseek", cost_usd: 9 }), // outro dia
+      row({ provider: "copilot", model: "copilot", tokens_in: 1e6 }), // ignored
+      row({ at: "2026-12-10T14:00:00Z", provider: "deepseek", cost_usd: 9 }), // another day
     ];
     const mcp: McpLine[] = [
-      { em: "2026-12-15T13:00:00Z", chave: "B", status: 200, tokens_in: 1e6 }, // Opus: $4
-      { em: "2026-12-15T13:01:00Z", chave: "A", status: 200 }, // linha antiga, sem tokens
-      { em: "2026-12-15T13:02:00Z", chave: "pago", status: 200, tokens_out: 1e6, custo: 0.8 }, // Opus: $20
+      { at: "2026-12-15T13:00:00Z", key: "B", status: 200, tokens_in: 1e6 }, // Opus: $4
+      { at: "2026-12-15T13:01:00Z", key: "A", status: 200 }, // old line, no tokens
+      { at: "2026-12-15T13:02:00Z", key: "paid", status: 200, tokens_out: 1e6, cost: 0.8 }, // Opus: $20
     ];
     const p = buildDashboard(rows, mcp, 5, now);
     const [claude, deepseek, freeA, freeB] = p.lines;
@@ -34,7 +34,7 @@ describe("buildDashboard", () => {
     expect(p.savedUsd).toBeCloseTo(20 + 20 + 4 + 4 - 2);
   });
 
-  test("sem dados: tudo zerado", () => {
+  test("no data: everything zero", () => {
     const p = buildDashboard([], [], 0, now);
     expect(p.paidUsd).toBe(0);
     expect(p.savedUsd).toBe(0);

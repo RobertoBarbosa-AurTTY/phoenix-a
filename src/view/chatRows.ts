@@ -85,7 +85,7 @@ export function buildChat(tab: Tab, cols: number, t: Theme, o: ChatOptions): Cha
     rows.push(
       blankRow(),
       ...userBubble(
-        { kind: "user", id: `queued-${i}`, text: `${q.display ?? q.text}\n(na fila${q.images?.length ? ` · ${q.images.length} imagem(ns)` : ""})`, reply: q.reply, aside: q.aside },
+        { kind: "user", id: `queued-${i}`, text: `${q.display ?? q.text}\n(queued${q.images?.length ? ` · ${q.images.length} image(s)` : ""})`, reply: q.reply, aside: q.aside },
         { ...ctx, t: dimTheme(t) },
       ),
     );
@@ -139,7 +139,7 @@ function copyCommand(id: string, command: string, ctx: Ctx): Seg[] {
 
 function copyButton(action: string, ctx: Ctx): Seg {
   const done = ctx.copied === action;
-  return { text: done ? `${I.check} copiado` : `${I.copy} copiar`, fg: done ? ctx.t.green : ctx.t.dim, action };
+  return { text: done ? `${I.check} copied` : `${I.copy} copy`, fg: done ? ctx.t.green : ctx.t.dim, action };
 }
 
 /** Wraps rows in a rounded bubble of width `w`, starting `left` columns in. */
@@ -185,7 +185,7 @@ function userParts(text: string): { code?: string; lines: string[] }[] {
       i++;
       while (i < src.length && !src[i]!.trimStart().startsWith(fence[1]!)) code.push(src[i++]!);
       i++;
-      push(code, fence[2] || "código");
+      push(code, fence[2] || "code");
       continue;
     }
     const start = LOG_LINE.test(line) ? 0 : (line.match(LOG_START)?.index ?? -1);
@@ -249,11 +249,11 @@ function userBubble(b: Extract<Block, { kind: "user" }>, ctx: Ctx): Row[] {
   const inner = Math.max(4, ...body.map(segsWidth));
   const w = inner + PAD * 2;
   const meta: Seg[] = [
-    { text: "você", fg: t.blue, bold: true },
-    ...(b.aside ? [{ text: " · à parte", fg: t.yellow }] : []),
+    { text: "you", fg: t.blue, bold: true },
+    ...(b.aside ? [{ text: " · aside", fg: t.yellow }] : []),
     ...(b.at ? [{ text: ` · ${hhmm(b.at)}`, fg: t.dim }] : []),
     { text: " " },
-    ...(on ? [{ text: `${I.reply} responder`, fg: t.accent, action: `reply:${b.id}` }] : []),
+    ...(on ? [{ text: `${I.reply} reply`, fg: t.accent, action: `reply:${b.id}` }] : []),
   ];
   return tagMessage(
     [
@@ -312,7 +312,7 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number, aside = false): Row[
   } else {
     for (const b of blocks) add(b);
   }
-  if (content.length === 0) content.push({ segs: [{ text: `${ctx.frame} pensando…`, fg: t.dim }] });
+  if (content.length === 0) content.push({ segs: [{ text: `${ctx.frame} thinking…`, fg: t.dim }] });
 
   const first = blocks[0]!;
   const at = blocks.map((b) => (b.kind === "text" ? b.at : b.kind === "tool" && b.startedAt ? b.startedAt : undefined)).find(Boolean);
@@ -323,15 +323,15 @@ function claudeBubble(blocks: Block[], ctx: Ctx, w: number, aside = false): Row[
     ? [{ text: ` ${I[agent]} `, fg: t.text }, { text: `${agent}${tag}`, fg: t.text, bold: true }]
     : [{ text: " ✻ ", fg: t.accent }, { text: `claude${tag}`, fg: t.accent, bold: true }];
   if (at) left.push({ text: ` · ${hhmm(at)}`, fg: t.dim });
-  if (aside) left.push({ text: " · à parte", fg: t.yellow });
+  if (aside) left.push({ text: " · aside", fg: t.yellow });
   const right: Seg[] = [];
   const edits = blocks.filter((b): b is ToolBlock => b.kind === "tool" && b.status === "ok" && b.snapshot?.after !== undefined);
   if (edits.length) {
     const files = new Set(edits.map((b) => b.snapshot!.path)).size;
-    if (edits.every((b) => b.undone)) right.push({ text: `${I.undo} desfeito`, fg: t.dim }, { text: "   " });
+    if (edits.every((b) => b.undone)) right.push({ text: `${I.undo} undone`, fg: t.dim }, { text: "   " });
     else
       right.push(
-        { text: `${I.undo} desfazer${files > 1 ? ` (${files} arquivos)` : ""}`, fg: t.yellow, action: `undo:${first.id}` },
+        { text: `${I.undo} undo${files > 1 ? ` (${files} files)` : ""}`, fg: t.yellow, action: `undo:${first.id}` },
         { text: "   " },
       );
   }
@@ -355,14 +355,14 @@ function groupRow(blocks: Block[], action: string, open: boolean, ctx: Ctx): Row
   const selected = ctx.selected === action;
 
   let meta: Seg[];
-  if (running && running.id === ctx.waiting) meta = rightMeta(`${I.alert} aguardando permissão`, t.yellow);
-  else if (running && isDeepseekTool(running.name)) meta = rightMeta(`${ctx.frame} DeepSeek trabalhando…`, t.green);
+  if (running && running.id === ctx.waiting) meta = rightMeta(`${I.alert} awaiting permission`, t.yellow);
+  else if (running && isDeepseekTool(running.name)) meta = rightMeta(`${ctx.frame} DeepSeek working…`, t.green);
   else if (running) meta = rightMeta(`${ctx.frame} ${running.name}…`, t.yellow);
   else {
     const started = tools.map((b) => b.startedAt).filter((n) => n > 0);
     const ended = tools.map((b) => (b.startedAt > 0 && b.durationMs !== undefined ? b.startedAt + b.durationMs : 0));
     const secs = started.length ? (Math.max(...ended) - Math.min(...started)) / 1000 : 0;
-    const parts = [errors ? `${I.error} ${errors} erro${errors > 1 ? "s" : ""}` : "", denied ? `⊘ ${denied} negada${denied > 1 ? "s" : ""}` : ""]
+    const parts = [errors ? `${I.error} ${errors} error${errors > 1 ? "s" : ""}` : "", denied ? `⊘ ${denied} denied` : ""]
       .filter(Boolean)
       .join(" · ");
     const done = secs > 0 ? `${I.check} ${secs.toFixed(1)}s` : I.check;
@@ -375,7 +375,7 @@ function groupRow(blocks: Block[], action: string, open: boolean, ctx: Ctx): Row
       bg: selected ? t.selected : t.toolBg,
       segs: [
         { text: open ? " ▾ " : " ▸ ", fg: selected ? t.accent : t.purple },
-        { text: `${n} ${n === 1 ? "ação" : "ações"}`, fg: t.purple },
+        { text: `${n} ${n === 1 ? "action" : "actions"}`, fg: t.purple },
         { text: "   " },
         { text: summary, fg: t.dim },
         ...meta,
@@ -390,12 +390,12 @@ function dimTheme(t: Theme): Theme {
 }
 
 function statusText(tab: Tab): string | undefined {
-  if (tab.permission) return "aguardando sua decisão…";
-  if (!tab.busy) return tab.queue.length ? `${tab.queue.length} mensagem(ns) na fila` : undefined;
+  if (tab.permission) return "awaiting your decision…";
+  if (!tab.busy) return tab.queue.length ? `${tab.queue.length} message(s) queued` : undefined;
   const running = [...tab.blocks].reverse().find((b): b is ToolBlock => b.kind === "tool" && b.status === "running");
-  const queued = tab.queue.length ? ` · ${tab.queue.length} na fila` : "";
-  if (running && !tab.thinking) return `executando ${running.name}…${queued}  (esc para cancelar)`;
-  return `pensando…${queued}  (esc para cancelar)`;
+  const queued = tab.queue.length ? ` · ${tab.queue.length} queued` : "";
+  if (running && !tab.thinking) return `running ${running.name}…${queued}  (esc to cancel)`;
+  return `thinking…${queued}  (esc to cancel)`;
 }
 
 function blockRows(block: Block, ctx: Ctx): Row[] {
@@ -418,7 +418,7 @@ function editsBlock(block: Block, ctx: Ctx): boolean {
 }
 
 function saveLabel(ce: CodeEdit): string {
-  return ce.target.kind === "perm" ? "salvar e permitir" : ce.target.kind === "applied" ? "salvar no arquivo" : "salvar";
+  return ce.target.kind === "perm" ? "save and allow" : ce.target.kind === "applied" ? "save to file" : "save";
 }
 
 /** Code locations (`src/x.ts:42`) become clickable links that preview the code. */
@@ -484,17 +484,17 @@ function renderBlock(block: Block, ctx: Ctx): Row[] {
   }
 }
 
-// ------------------------------------------------------- orchestration
+// ---------------------------------------------------------------- flows
 
 function flowRows(b: FlowBlock, ctx: Ctx): Row[] {
   const { t, cols } = ctx;
   const bg = t.toolBg;
   const stateLabel: Record<FlowBlock["state"], [string, string]> = {
-    ask: ["aguardando você", t.yellow],
-    running: ["rodando…", t.accent],
-    done: [`${I.check} concluída`, t.green],
-    failed: [`${I.error} parou com erro`, t.red],
-    skipped: ["pulada", t.dim],
+    ask: ["waiting for you", t.yellow],
+    running: ["running…", t.accent],
+    done: [`${I.check} done`, t.green],
+    failed: [`${I.error} stopped with error`, t.red],
+    skipped: ["skipped", t.dim],
   };
   const [label, color] = stateLabel[b.state];
   const rows: Row[] = [
@@ -502,7 +502,7 @@ function flowRows(b: FlowBlock, ctx: Ctx): Row[] {
       {
         segs: [
           { text: ` ${I.tools} `, fg: t.purple, bold: true },
-          { text: "orquestração ", fg: t.dim },
+          { text: "flow ", fg: t.dim },
           { text: b.name, fg: t.white, bold: true },
           { text: `  ·  ${b.reason}`, fg: t.dim },
           ...rightMeta(label, color),
@@ -530,12 +530,12 @@ function flowRows(b: FlowBlock, ctx: Ctx): Row[] {
   const buttons: Seg[] = [];
   if (b.state === "ask") {
     buttons.push(
-      { text: " ▶ rodar ", fg: t.bg, bg: t.green, bold: true, action: `flow:run:${b.id}` },
+      { text: " ▶ run ", fg: t.bg, bg: t.green, bold: true, action: `flow:run:${b.id}` },
       { text: "  " },
-      { text: " pular ", fg: t.text, bg: t.line, action: `flow:skip:${b.id}` },
+      { text: " skip ", fg: t.text, bg: t.line, action: `flow:skip:${b.id}` },
     );
   } else if (b.state === "failed") {
-    buttons.push({ text: " ↻ rodar de novo do passo que falhou ", fg: t.bg, bg: t.yellow, bold: true, action: `flow:retry:${b.id}` });
+    buttons.push({ text: " ↻ run again from the failed step ", fg: t.bg, bg: t.yellow, bold: true, action: `flow:retry:${b.id}` });
   }
   if (buttons.length) rows.push({ segs: [{ text: "   " }, ...buttons], bg });
   return rows;
@@ -598,7 +598,7 @@ function toolSummary(b: ToolBlock, cwd: string): string {
     case "Bash":
       return str(i.command).split("\n")[0] ?? "";
     case "Grep":
-      return `"${str(i.pattern)}"${i.path ? ` em ${path(i.path)}` : ""}`;
+      return `"${str(i.pattern)}"${i.path ? ` in ${path(i.path)}` : ""}`;
     case "Glob":
       return str(i.pattern);
     case "WebFetch":
@@ -609,7 +609,7 @@ function toolSummary(b: ToolBlock, cwd: string): string {
     case "Agent":
       return str(i.description);
     case "TodoWrite":
-      return `${Array.isArray(i.todos) ? i.todos.length : 0} tarefas`;
+      return `${Array.isArray(i.todos) ? i.todos.length : 0} tasks`;
   }
   const first = Object.values(i).find((v) => typeof v === "string");
   return sanitize(str(first)).split("\n")[0] ?? "";
@@ -619,24 +619,24 @@ function toolSummary(b: ToolBlock, cwd: string): string {
 const isDeepseekTool = (name: string) => name.startsWith("mcp__deepseek__");
 
 const DEEPSEEK_LABELS: Record<string, string> = {
-  resumir_documentar: "documentando",
-  extrair: "extraindo",
-  delegar_codigo: "escrevendo código",
-  aplicar_delegacao: "aplicando patch",
-  descartar_delegacao: "descartando patch",
+  summarize_document: "documenting",
+  extract: "extracting",
+  delegate_code: "writing code",
+  apply_delegation: "applying patch",
+  discard_delegation: "discarding patch",
 };
 const deepseekToolLabel = (name: string) => DEEPSEEK_LABELS[name.slice("mcp__deepseek__".length)] ?? name.slice("mcp__deepseek__".length);
 
 function toolMeta(b: ToolBlock, ctx: Ctx): Seg[] {
   const { t } = ctx;
-  if (b.status === "running" && ctx.waiting === b.id) return rightMeta(`${I.alert} aguardando permissão`, t.yellow);
-  if (b.status === "running") return rightMeta(isDeepseekTool(b.name) ? `${ctx.frame} DeepSeek trabalhando…` : `${ctx.frame} executando`, isDeepseekTool(b.name) ? t.green : t.yellow);
-  if (b.status === "denied") return rightMeta("⊘ negado", t.red);
-  if (b.status === "error") return rightMeta(`${I.error} erro · ⏎ ${b.expanded ? "recolher" : "expandir"}`, t.red);
-  const hint = b.expanded ? "⏎ recolher" : "⏎ expandir";
+  if (b.status === "running" && ctx.waiting === b.id) return rightMeta(`${I.alert} awaiting permission`, t.yellow);
+  if (b.status === "running") return rightMeta(isDeepseekTool(b.name) ? `${ctx.frame} DeepSeek working…` : `${ctx.frame} running`, isDeepseekTool(b.name) ? t.green : t.yellow);
+  if (b.status === "denied") return rightMeta("⊘ denied", t.red);
+  if (b.status === "error") return rightMeta(`${I.error} error · ⏎ ${b.expanded ? "collapse" : "expand"}`, t.red);
+  const hint = b.expanded ? "⏎ collapse" : "⏎ expand";
   if (b.name === "Read" && b.result) {
     const lines = b.result.replace(/\n$/, "").split("\n").length;
-    return rightMeta(`${lines} linhas · ${hint}`, t.dim);
+    return rightMeta(`${lines} lines · ${hint}`, t.dim);
   }
   if (b.durationMs !== undefined && b.startedAt > 0) {
     return rightMeta(`${I.check} ${(b.durationMs / 1000).toFixed(1)}s`, t.green);
@@ -668,12 +668,12 @@ function outputRows(text: string, ctx: Ctx, max: number): Row[] {
     wrapRows([{ text: line || " ", fg: t.dim }], cols, { first: [{ text: "   " }], rest: [{ text: "   " }], bg: t.codeBg }),
   );
   if (lines.length > max) {
-    rows.push({ segs: [{ text: `   … +${lines.length - max} linhas`, fg: t.dim, italic: true }], bg: t.codeBg });
+    rows.push({ segs: [{ text: `   … +${lines.length - max} lines`, fg: t.dim, italic: true }], bg: t.codeBg });
   }
   return linkRows(rows, ctx);
 }
 
-/** The "✎ editar" action on a diff: before permission, or after the edit ran. */
+/** The "✎ edit" action on a diff: before permission, or after the edit ran. */
 function editAction(b: ToolBlock, ctx: Ctx): string | undefined {
   if (b.name !== "Edit" && b.name !== "Write") return undefined;
   if (ctx.waiting === b.id) return "cedit:perm";
@@ -695,14 +695,14 @@ function diffRows(d: DiffInfo, ctx: Ctx, edit?: string): Row[] {
   const shown = isAbsolute(d.file) && !relative(ctx.cwd, d.file).startsWith("..") ? relative(ctx.cwd, d.file) : d.file;
   const head: Seg[] = [{ text: ` ${shown}`, fg: t.dim }];
   if (edit) {
-    const label = edit === "cedit:perm" ? `${I.edit} editar antes de aplicar ` : `${I.edit} editar `;
+    const label = edit === "cedit:perm" ? `${I.edit} edit before applying ` : `${I.edit} edit `;
     head.push({ text: " ".repeat(Math.max(1, cols - segsWidth(head) - width(label))) }, { text: label, fg: t.blue, action: edit });
   }
   const rows: Row[] = [{ segs: head, bg: t.codeBg }];
   if (d.before !== undefined) rows.push(line(" ", d.startLine - 1, d.before, t.dim, t.codeBg));
   d.removed.forEach((l, i) => rows.push(line("-", d.startLine + i, l, t.red, t.delBg)));
   d.added.forEach((l, i) => rows.push(line("+", d.startLine + i, l, t.green, t.addBg)));
-  if (d.hidden > 0) rows.push({ segs: [{ text: `   … +${d.hidden} linhas`, fg: t.dim, italic: true }], bg: t.codeBg });
+  if (d.hidden > 0) rows.push({ segs: [{ text: `   … +${d.hidden} lines`, fg: t.dim, italic: true }], bg: t.codeBg });
   if (d.after !== undefined) {
     rows.push(line(" ", d.startLine + d.removed.length, d.after, t.dim, t.codeBg));
   }
@@ -719,15 +719,15 @@ function permissionRows(p: Permission, ctx: Ctx): Row[] {
   const shownFile = file && isAbsolute(file) && !relative(ctx.cwd, file).startsWith("..") ? relative(ctx.cwd, file) : file;
   const title =
     p.toolName === "Edit" || p.toolName === "Write" || p.toolName === "MultiEdit"
-      ? `Permitir edição em ${shownFile}?`
+      ? `Allow edit to ${shownFile}?`
       : p.toolName === "Bash"
-        ? "Permitir este comando?"
-        : `Permitir ${p.toolName}?`;
+        ? "Allow this command?"
+        : `Allow ${p.toolName}?`;
 
   const body: Row[] = [...wrapRows([{ text: `${I.alert} ${title}`, fg: t.yellow, bold: true }], inner)];
   const ce = ctx.codeEdit;
   if (ce?.target.kind === "perm" && p.toolName !== "Edit" && p.toolName !== "Write") {
-    body.push(...codeEditorRows(ce, inner, t, "salvar e permitir"));
+    body.push(...codeEditorRows(ce, inner, t, "save and allow"));
   } else if (p.toolName === "Bash") {
     body.push(
       ...wrapRows([{ text: str(p.input.command), fg: t.white }], inner, { first: [{ text: "$ ", fg: t.dim }] }),
@@ -737,14 +737,14 @@ function permissionRows(p: Permission, ctx: Ctx): Row[] {
   }
   if (ce?.target.kind === "perm") {
     body.push({
-      segs: [{ text: "editando · ", fg: t.dim }, { text: "ctrl+s", fg: t.green, bold: true }, { text: " salva e permite · ", fg: t.dim }, { text: "esc", fg: t.red, bold: true }, { text: " volta", fg: t.dim }],
+      segs: [{ text: "editing · ", fg: t.dim }, { text: "ctrl+s", fg: t.green, bold: true }, { text: " saves and allows · ", fg: t.dim }, { text: "esc", fg: t.red, bold: true }, { text: " back", fg: t.dim }],
     });
   } else body.push({
     segs: [
-      ...key("s", "sim", t.green, t),
-      ...key("S", "sempre nesta sessão", t.green, t),
-      ...key("n", "não", t.red, t),
-      ...key("e", "editar antes", t.blue, t),
+      ...key("y", "yes", t.green, t),
+      ...key("Y", "always this session", t.green, t),
+      ...key("n", "no", t.red, t),
+      ...key("e", "edit first", t.blue, t),
     ],
   });
 
@@ -784,18 +784,18 @@ function welcomeRows(tab: Tab, ctx: Ctx): Row[] {
     ...lumeRows(ctx.tick ?? 0, cols - 4).map((segs) => center(segs)),
     center([{ text: tab.cwd, fg: t.dim }]),
     blankRow(),
-    center([{ text: "Escreva uma mensagem e tecle ⏎ para começar.", fg: t.text }]),
+    center([{ text: "Type a message and press ⏎ to start.", fg: t.text }]),
     center([
       { text: "@", fg: t.accent },
-      { text: " arquivo   ", fg: t.dim },
+      { text: " file   ", fg: t.dim },
       { text: "/", fg: t.accent },
-      { text: " comando   ", fg: t.dim },
+      { text: " command   ", fg: t.dim },
       { text: "!", fg: t.accent },
       { text: " shell   ", fg: t.dim },
       { text: "^k", fg: t.accent },
-      { text: " paleta   ", fg: t.dim },
+      { text: " palette   ", fg: t.dim },
       { text: "F1", fg: t.accent },
-      { text: " ajuda", fg: t.dim },
+      { text: " help", fg: t.dim },
     ]),
     blankRow(),
     blankRow(),

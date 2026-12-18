@@ -1,12 +1,12 @@
 /**
  * Per-call trace: what was asked, which model answered, what it cost, how long it took, how it ended.
  *
- * Two sources, merged by /rastro:
+ * Two sources, merged by /trace:
  * - ~/.local/state/phoenix-a/trace.jsonl: one line per answer of the Phoenix tabs (written here).
- * - ~/.cache/deepseek/uso.jsonl: the calls the orchestrator made through the deepseek MCP
- *   (mcp/deepseek.ts); only lines that carry a `pedido` have something to show.
+ * - ~/.cache/deepseek/usage.jsonl: the calls the orchestrator made through the deepseek MCP
+ *   (mcp/deepseek.ts); only lines that carry a `request` have something to show.
  *
- * Prompts and answers are masked (LGPD) before they are written, whatever the /filtro setting is,
+ * Prompts and answers are masked (LGPD) before they are written, whatever the /filter setting is,
  * and cut short: the trace says what happened, it is not a copy of the conversation.
  */
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -76,38 +76,38 @@ export function readTrace(file = traceFile): TraceRow[] {
   return out;
 }
 
-/** An MCP line as a trace row; lines from before the trace existed (no `pedido`) are dropped. */
-export function mcpToTrace(m: McpLine & { pedido?: string; ms?: number }): TraceRow | undefined {
-  if (!m.pedido) return undefined;
+/** An MCP line as a trace row; lines from before the trace existed (no `request`) are dropped. */
+export function mcpToTrace(m: McpLine & { request?: string; ms?: number }): TraceRow | undefined {
+  if (!m.request) return undefined;
   const status = m.status ?? 200;
   return {
-    at: m.em,
+    at: m.at,
     origin: "mcp",
     project: "",
-    model: m.modelo ?? "deepseek",
-    provider: m.chave === "pago" ? "deepseek" : "free",
-    prompt: m.pedido.replace(/\s+/g, " ").trim(),
-    answer: status === 200 ? "" : `erro HTTP ${status}`,
+    model: m.model ?? "deepseek",
+    provider: m.key === "paid" ? "deepseek" : "free",
+    prompt: m.request.replace(/\s+/g, " ").trim(),
+    answer: status === 200 ? "" : `HTTP error ${status}`,
     tokens_in: m.tokens_in ?? 0,
     tokens_out: m.tokens_out ?? 0,
     cache_read: m.cache_read ?? 0,
-    cost_usd: m.chave === "pago" ? (m.custo ?? 0) : 0,
+    cost_usd: m.key === "paid" ? (m.cost ?? 0) : 0,
     duration_ms: m.ms ?? 0,
     ok: status === 200,
   };
 }
 
 /** The last `limit` calls of both sources, newest first. Pure: tests feed rows directly. */
-export function lastCalls(tabs: TraceRow[], mcp: (McpLine & { pedido?: string; ms?: number })[], limit: number): TraceRow[] {
+export function lastCalls(tabs: TraceRow[], mcp: (McpLine & { request?: string; ms?: number })[], limit: number): TraceRow[] {
   const rows = [...tabs, ...mcp.map(mcpToTrace).filter((r): r is TraceRow => !!r)];
   return rows.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
 }
 
 export const readLastCalls = (limit: number) => lastCalls(readTrace(), readMcpUsage(mcpUsageFile), limit);
 
-const money = (v: number | null) => (v === null ? "plano" : v === 0 ? "grátis" : v < 0.01 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`);
+const money = (v: number | null) => (v === null ? "plan" : v === 0 ? "free" : v < 0.01 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`);
 const compact = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}k` : String(n));
-const hora = (iso: string) => {
+const time = (iso: string) => {
   const d = new Date(iso);
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
@@ -116,24 +116,24 @@ const cell = (t: string, n = 70) => {
   return one.length > n ? `${one.slice(0, n - 1)}…` : one || "–";
 };
 
-/** The /rastro message, in the chat's Markdown. */
+/** The /trace message, in the chat's Markdown. */
 export function traceMarkdown(rows: TraceRow[], limit: number): string {
-  if (!rows.length) return "**Rastro**\n\nNenhuma chamada registrada ainda: o rastro conta a partir desta versão.";
+  if (!rows.length) return "**Trace**\n\nNo calls recorded yet: the trace counts from this version on.";
   const lines = [
-    `**Rastro · últimas ${rows.length} chamada${rows.length === 1 ? "" : "s"}**`,
+    `**Trace · last ${rows.length} call${rows.length === 1 ? "" : "s"}**`,
     "",
-    "| quando | origem | modelo | tokens | custo | tempo | resultado | pedido |",
+    "| when | origin | model | tokens | cost | time | result | request |",
     "|---|---|---|---:|---:|---:|---|---|",
   ];
   for (const r of rows) {
-    const origem = r.origin === "mcp" ? "MCP" : r.project || "aba";
+    const origin = r.origin === "mcp" ? "MCP" : r.project || "tab";
     const tokens = compact(r.tokens_in + r.tokens_out + r.cache_read);
-    const tempo = r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)} s` : "–";
-    const res = r.ok ? `✓${r.tools ? ` ${r.tools} ferr.` : ""}` : `✗ ${cell(r.answer, 40)}`;
-    lines.push(`| ${hora(r.at)} | ${cell(origem, 18)} | ${cell(r.model, 24)} | ${tokens} | ${money(r.cost_usd)} | ${tempo} | ${res} | ${cell(r.prompt)} |`);
+    const duration = r.duration_ms ? `${(r.duration_ms / 1000).toFixed(1)} s` : "–";
+    const res = r.ok ? `✓${r.tools ? ` ${r.tools} tools` : ""}` : `✗ ${cell(r.answer, 40)}`;
+    lines.push(`| ${time(r.at)} | ${cell(origin, 18)} | ${cell(r.model, 24)} | ${tokens} | ${money(r.cost_usd)} | ${duration} | ${res} | ${cell(r.prompt)} |`);
   }
-  const falhas = rows.filter((r) => !r.ok).length;
-  const pago = rows.reduce((n, r) => n + (r.cost_usd ?? 0), 0);
-  lines.push("", `${rows.length} chamadas · ${falhas} com erro · ${money(pago)} pagos fora do plano. Pedidos mascarados (LGPD) e cortados em ${TRACE_TEXT} caracteres. Mais: /rastro ${Math.min(limit * 2, 100)}.`);
+  const failures = rows.filter((r) => !r.ok).length;
+  const paid = rows.reduce((n, r) => n + (r.cost_usd ?? 0), 0);
+  lines.push("", `${rows.length} calls · ${failures} with errors · ${money(paid)} paid outside the plan. Requests masked (LGPD) and cut at ${TRACE_TEXT} characters. More: /trace ${Math.min(limit * 2, 100)}.`);
   return lines.join("\n");
 }
