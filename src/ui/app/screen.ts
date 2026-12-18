@@ -39,7 +39,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   const { focus, overlay, editor, frame } = view;
   const codeEdit = code.codeEdit;
 
-  // A custom agent may pin its own model and effort for this tab.
+  // A custom agent may pin its own model for this tab (its effort is applied when it is picked).
   const activeAgent = agents.activeAgent;
   const model = tabModel(tab, state, activeAgent?.model);
   const spinner = FRAMES[frame % FRAMES.length]!;
@@ -225,7 +225,7 @@ export function useScreen(ctl: Ctl, columns: number, termRows: number) {
   const statusFinal = [
     statusRow(tab, cols, t, {
       defaultModel: model,
-      effort: activeAgent?.effort ?? state.effort,
+      effort: state.effort,
       // The bar follows the model in use: Claude's plan, or none.
       // DeepSeek is paid per use: no plan limits to show.
       limits: isDeepseekModel(model) || isFreeModel(model) ? undefined : state.limits,

@@ -27,6 +27,8 @@ export function useAgents(core: AppCore, view: ViewState, sessions: Sessions) {
     dispatch({ type: "set-agent", agent: agent?.id });
     // An agent that names a model brings it to this tab (other tabs keep theirs).
     if (agent?.model) dispatch({ type: "set-model", tabId: tab.id, model: agent.model });
+    // Its effort becomes the current one; the effort button and /effort can change it afterwards.
+    if (agent?.effort) dispatch({ type: "set-effort", effort: agent.effort });
     // The system prompt (agent included) is recorded once per conversation, so a different
     // agent only applies to a new one. Restarting mid-conversation would send a different
     // prefix and lose whatever the provider had cached; keeping this session is the cheap path.

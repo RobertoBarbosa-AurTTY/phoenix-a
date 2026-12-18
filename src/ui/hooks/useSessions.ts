@@ -17,6 +17,7 @@ import { computeDiff } from "../../claude/diff.js";
 import { editedPath, readOrNull } from "../../claude/edits.js";
 import { projectDir } from "../../claude/history.js";
 import { ClaudeSession, type SessionEvent, type UserContent } from "../../claude/session.js";
+import { applyUsageReport } from "../../claude/streamJson.js";
 import { loadAgents } from "../../lib/agents.js";
 import { flowsPrompt, loadFlows } from "../../lib/flows.js";
 import { machineName } from "../../lib/sync.js";
@@ -109,7 +110,7 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
         resume: target.sessionId,
         model: isDeepseekModel(model) ? deepseekModel(model!) : isFreeModel(model) ? freeModel(model!) : claudeModel(model),
         env: isDeepseekModel(model) && dsKey ? deepseekEnv(model!, dsKey) : isFreeModel(model) && sbKey ? sandbaseEnv(model!, sbKey, app.prune) : undefined,
-        effort: agent?.effort ?? app.effort,
+        effort: app.effort,
         chatMode: target.mode === "chat",
         appendSystemPrompt: [
           agent ? `${UI_PROMPT}\n\n${agent.prompt}` : CONCISE_PROMPT,
@@ -355,6 +356,10 @@ export function useSessions(core: AppCore, view: ViewState, listeners: MutableRe
     dispatch({ type: "session", tabId, event, extra });
     if (event.type === "limits") {
       dispatch({ type: "set-limits", limits: event.limits });
+      return;
+    }
+    if (event.type === "limits-report") {
+      dispatch({ type: "set-limits", limits: applyUsageReport(stateRef.current.limits, event) });
       return;
     }
     // An empty list must not wipe the commands Claude reported last time.
