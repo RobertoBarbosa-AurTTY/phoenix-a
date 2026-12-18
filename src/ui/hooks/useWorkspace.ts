@@ -8,7 +8,9 @@ import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { useEffect } from "react";
 import { restoreTurn } from "../../claude/edits.js";
+import { readTranscript } from "../../claude/history.js";
 import { addSecret } from "../../lib/redact.js";
+import { listSessionNotes } from "../../lib/sessionNotes.js";
 import { shortPath } from "../../lib/sourceRefs.js";
 import { expandHome, saveConfig, shortModel, tildePath } from "../../lib/system.js";
 import { ticketsDir } from "../../lib/tickets.js";
@@ -56,6 +58,35 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
     dispatch({ type: "new-conversation", tabId: tab.id });
     view.clearReply(tab.id);
     view.clearAside(tab.id);
+    view.setSelectedTool(undefined);
+    view.setScroll(0);
+    view.setFocus("input");
+  };
+
+  /**
+   * A saved session (Obsidian history): its messages on screen, and the next message continues it.
+   * It opens in the tab of its own project folder (created if needed), since --resume only finds it there.
+   */
+  const openConversation = (sessionId: string) => {
+    const cwd = listSessionNotes().find((s) => s.id === sessionId)?.project || tab.cwd;
+    const index = state.tabs.findIndex((x) => x.cwd === cwd);
+    const target = index >= 0 ? state.tabs[index]! : newTab(cwd, state.defaultModel);
+    if (target.busy) return notice("wait for the answer to finish (or esc to cancel) before switching conversations");
+    if (sessionId === target.sessionId) return switchTab(index);
+    const messages = readTranscript(cwd, sessionId);
+    if (!messages.length) return notice("this conversation is no longer saved on this machine");
+    if (index >= 0) switchTab(index);
+    else {
+      if (!existsSync(cwd)) return notice(`the project folder no longer exists: ${cwd}`);
+      view.drafts.current.set(tab.id, view.editor);
+      dispatch({ type: "add-tab", tab: target });
+      view.setEditor(ed.emptyEditor);
+      refreshTab(target);
+    }
+    stopSession(target.id);
+    dispatch({ type: "open-conversation", tabId: target.id, sessionId, messages });
+    view.clearReply(target.id);
+    view.clearAside(target.id);
     view.setSelectedTool(undefined);
     view.setScroll(0);
     view.setFocus("input");
@@ -215,7 +246,7 @@ export function useWorkspace(core: AppCore, view: ViewState, sessions: Sessions)
   };
 
   return {
-    newConversation, undoTurn, mentionSource,
+    newConversation, openConversation, undoTurn, mentionSource,
     switchTab, addTab, closeTab, openNewTabPrompt,
     setMode, toggleMode, setModel, setSecret, setEffort, setRedact, setTickets, setPrune, cycleTheme,
   };

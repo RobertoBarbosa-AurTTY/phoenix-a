@@ -3,7 +3,7 @@
  * (or ⏎ on a selected chat row) runs it here.
  *
  *   tab:<i> tabclose:<i> newtab          header tabs
- *   conv:0                               sidebar "new conversation"
+ *   conv:0  conv:<session id>            sidebar "new conversation", a saved conversation
  *   tool:<id> group:<id> msg:<id>        chat rows (msg selects a message; ⏎ again or r replies)
  *   reply:<id> unreply                   quote a message, or clear the quote
  *   aside:toggle                         inside / outside the session context
@@ -94,7 +94,7 @@ export function runAction(ctl: Ctl, screen: Screen, action: string): void {
     case "sidebar-expand":
       return dispatch({ type: "set-sidebar-mini", mini: false });
     case "conv":
-      return ws.newConversation();
+      return rest === "0" ? ws.newConversation() : ws.openConversation(rest);
 
     // ---- chat
     case "tool":

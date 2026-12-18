@@ -1,4 +1,5 @@
 import { basename, isAbsolute, relative } from "node:path";
+import type { TranscriptMessage } from "../claude/history.js";
 import type { PlanLimits, SessionEvent } from "../claude/session.js";
 import { withoutAsides } from "../lib/aside.js";
 import type { Agent, AppState, Block, FlowBlock, DiffInfo, Mode, QueuedMessage, ReplyRef, Snapshot, Tab, Task, ToolBlock } from "./types.js";
@@ -22,6 +23,8 @@ export type Action =
   /** A Markdown message made by Phoenix itself (/spending, /req); `context` also goes to the model with the next message. */
   | { type: "add-report"; tabId: string; text: string; context?: string }
   | { type: "new-conversation"; tabId: string }
+  /** Show a saved session and continue it (--resume) on the next message. */
+  | { type: "open-conversation"; tabId: string; sessionId: string; messages: TranscriptMessage[] }
   /** The live session was too big: drop it and carry a short brief into the next one. */
   | { type: "roll-session"; tabId: string; brief: string; notice: string }
   | { type: "toggle-tool"; tabId: string; toolId: string }
@@ -208,11 +211,15 @@ function tabReducer(tab: Tab, action: Action): Tab {
         pendingContext: action.context ? [...tab.pendingContext, action.context] : tab.pendingContext,
       };
     case "new-conversation":
+    case "open-conversation":
       return {
         ...tab,
         pendingContext: [],
-        sessionId: undefined,
-        blocks: [],
+        sessionId: action.type === "open-conversation" ? action.sessionId : undefined,
+        blocks:
+          action.type === "open-conversation"
+            ? action.messages.map((m): Block => (m.role === "user" ? { kind: "user", id: nextId(), text: m.text } : { kind: "text", id: nextId(), text: m.text }))
+            : [],
         busy: false,
         thinking: false,
         permission: undefined,
